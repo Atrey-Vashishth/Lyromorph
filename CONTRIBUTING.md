@@ -2,7 +2,6 @@
 
 ## Ground Rules
 
-- Read `decision.md` and `architecture.md` before editing.
 - Target macOS 15.0+, Apple Silicon, and strict Swift 6 concurrency.
 - Keep dependencies local and module boundaries intact.
 - The Core Audio IOProc must perform **zero allocations, zero locks, and zero actor hops**.

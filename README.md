@@ -52,7 +52,7 @@ Lyromorph has no analytics or tracking. LRCLIB receives basic track metadata for
 
 ## Development
 
-Read `decision.md` and `architecture.md` first. The project uses local SwiftPM modules:
+The project uses local SwiftPM modules:
 
 - `LuminaCore`
 - `LuminaMusicBridge`
