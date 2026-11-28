@@ -33,15 +33,19 @@ final class TrackPipelineTests: XCTestCase {
         try await cache.save(.lyricsFixture, for: .lyricsFixture)
         var upgradedLyrics = TimedTrackLyrics.lyricsFixture
         upgradedLyrics.providerID = "apple-ttml"
-        let provider = StubLyricsProvider(id: "apple-ttml", priority: 200, result: upgradedLyrics)
+        let provider = StubLyricsProvider(id: "apple-ttml", priority: 200, result: upgradedLyrics, delay: .milliseconds(150))
         let pipeline = TrackPipeline(
             lyricsCoordinator: LyricsCoordinator(providers: [provider]),
             enrichmentProviders: [LocalRuleEnrichmentProvider()],
             cache: cache
         )
         await pipeline.start(for: .lyricsFixture)
-        try? await Task.sleep(for: .milliseconds(100))
-        let cached = try await cache.load(for: .lyricsFixture)
+        let deadline = ContinuousClock.now + .seconds(2)
+        var cached = try await cache.load(for: .lyricsFixture)
+        while cached?.lyrics.providerID != "apple-ttml" && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+            cached = try await cache.load(for: .lyricsFixture)
+        }
         XCTAssertEqual(cached?.lyrics.providerID, "apple-ttml")
         await pipeline.stop()
     }
@@ -104,17 +108,20 @@ actor StubLyricsProvider: LyricsProvider {
     let priority: Int
     let result: TimedTrackLyrics?
     let error: Error?
+    let delay: Duration?
     var callCount = 0
 
-    init(id: String, priority: Int, result: TimedTrackLyrics? = nil, error: Error? = nil) {
+    init(id: String, priority: Int, result: TimedTrackLyrics? = nil, error: Error? = nil, delay: Duration? = nil) {
         self.id = id
         self.priority = priority
         self.result = result
         self.error = error
+        self.delay = delay
     }
 
     func lyrics(for track: TrackMetadata) async throws -> TimedTrackLyrics? {
         callCount += 1
+        if let delay { try? await Task.sleep(for: delay) }
         if let error { throw error }
         return result
     }
