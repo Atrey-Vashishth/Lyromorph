@@ -1,0 +1,154 @@
+import XCTest
+@testable import LuminaCore
+
+final class CoreModelTests: XCTestCase {
+    func testTimedWordNormalizesInvalidBounds() {
+        let word = TimedWord(text: "night", start: -.infinity, end: -2)
+        XCTAssertEqual(word.start, 0)
+        XCTAssertEqual(word.end, 0)
+        XCTAssertTrue(word.isValid)
+
+        let reversed = TimedWord(text: "night", start: 4, end: 2)
+        XCTAssertEqual(reversed.start, 4)
+        XCTAssertEqual(reversed.end, 4)
+        XCTAssertTrue(reversed.isValid)
+    }
+
+    func testTimedLineSortsWordsAndContainsTheirBounds() {
+        let line = TimedLine(words: [
+            TimedWord(text: "later", start: 4, end: 5),
+            TimedWord(text: "first", start: 1, end: 2)
+        ])
+        XCTAssertEqual(line.words.map(\.text), ["first", "later"])
+        XCTAssertEqual(line.start, 1)
+        XCTAssertEqual(line.end, 5)
+        XCTAssertEqual(line.text, "first later")
+        XCTAssertTrue(line.isValid)
+    }
+
+    func testPlaybackAndAudioValuesAreClamped() {
+        let track = TrackMetadata.fixture
+        let playback = PlaybackSnapshot(track: track, state: .playing, position: 999, duration: 10, sampledAt: 2)
+        XCTAssertEqual(playback.position, 10)
+
+        let audio = AudioEnergySnapshot(bass: 4, mid: -1, treble: .nan, rms: 0.4, onsetPulse: 2, isFallbackAmbient: false, sampledAt: 2)
+        XCTAssertEqual(audio.bass, 1)
+        XCTAssertEqual(audio.mid, 0)
+        XCTAssertEqual(audio.treble, 0)
+        XCTAssertEqual(audio.onsetPulse, 1)
+    }
+
+    func testEdgeGlowConfigClampsUnsafeValues() {
+        let config = EdgeGlowConfig(thickness: 2, intensity: 9, audioReactivity: -1, cornerRadius: -5)
+        XCTAssertEqual(config.thickness, 1)
+        XCTAssertEqual(config.intensity, 1.5)
+        XCTAssertEqual(config.audioReactivity, 0)
+        XCTAssertEqual(config.cornerRadius, 0)
+    }
+
+    func testCachedTrackDataJSONRoundTrip() throws {
+        let original = CachedTrackData.fixture
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.sortedKeys]
+        let data = try encoder.encode(original)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let decoded = try decoder.decode(CachedTrackData.self, from: data)
+        XCTAssertEqual(decoded, original)
+        XCTAssertEqual(decoded.schemaVersion, 1)
+    }
+
+    func testScreensaverActivationAndDismissPolicy() {
+        XCTAssertFalse(ScreensaverPolicy.shouldActivate(idleTime: 179, timeout: 180, isPlaying: true, allowPaused: false))
+        XCTAssertTrue(ScreensaverPolicy.shouldActivate(idleTime: 180, timeout: 180, isPlaying: true, allowPaused: false))
+        XCTAssertFalse(ScreensaverPolicy.shouldActivate(idleTime: 180, timeout: 180, isPlaying: false, allowPaused: false))
+        XCTAssertTrue(ScreensaverPolicy.shouldActivate(idleTime: 180, timeout: 180, isPlaying: false, allowPaused: true))
+        XCTAssertFalse(ScreensaverPolicy.shouldDismiss(mouseDelta: 12))
+        XCTAssertTrue(ScreensaverPolicy.shouldDismiss(mouseDelta: 12.1))
+        XCTAssertTrue(ScreensaverPolicy.shouldPreventDisplaySleep(isVisible: true, isPlaying: true))
+        XCTAssertFalse(ScreensaverPolicy.shouldPreventDisplaySleep(isVisible: false, isPlaying: true))
+        XCTAssertTrue(ScreensaverPolicy.shouldPresentClockOnly(isScreensaver: true, isPlaying: false))
+        XCTAssertFalse(ScreensaverPolicy.shouldPresentClockOnly(isScreensaver: true, isPlaying: true))
+        XCTAssertFalse(ScreensaverPolicy.shouldPresentClockOnly(isScreensaver: false, isPlaying: false))
+    }
+
+    func testMotionPolicyHonorsSystemAndUserPreferences() {
+        XCTAssertTrue(MotionPolicy.allowsAmbientMotion(systemReducedMotion: false, userPaused: false))
+        XCTAssertFalse(MotionPolicy.allowsAmbientMotion(systemReducedMotion: true, userPaused: false))
+        XCTAssertFalse(MotionPolicy.allowsAmbientMotion(systemReducedMotion: false, userPaused: true))
+        XCTAssertFalse(MotionPolicy.allowsAmbientMotion(systemReducedMotion: true, userPaused: true))
+    }
+
+    func testMotionPolicyStopsWhenWindowInactive() {
+        XCTAssertFalse(MotionPolicy.allowsAmbientMotion(systemReducedMotion: false, userPaused: false, isActive: false))
+        XCTAssertTrue(MotionPolicy.allowsAmbientMotion(systemReducedMotion: false, userPaused: false, isActive: true))
+    }
+
+    func testHUDNeverHidesFocusedControl() {
+        XCTAssertFalse(HUDAutoHidePolicy.shouldHide(idleTime: 4, isScrubbing: false, hasFocusedControl: true))
+        XCTAssertFalse(HUDAutoHidePolicy.shouldHide(idleTime: 4, isScrubbing: true, hasFocusedControl: false))
+        XCTAssertTrue(HUDAutoHidePolicy.shouldHide(idleTime: 3, isScrubbing: false, hasFocusedControl: false))
+        XCTAssertFalse(HUDAutoHidePolicy.shouldHide(idleTime: 2.9, isScrubbing: false, hasFocusedControl: false))
+    }
+
+    func testLatestOperationAllowsOnlyNewestCompletion() {
+        var operations = LatestOperation()
+        let first = operations.begin()
+        let second = operations.begin()
+        XCTAssertFalse(operations.isCurrent(first))
+        XCTAssertTrue(operations.isCurrent(second))
+    }
+
+    func testMotionPreferenceDefaultsAndLegacyDecoding() throws {
+        let settings = AppSettings()
+        XCTAssertFalse(settings.ambientMotionPaused)
+        let frame = VisualizerFrameState(playback: .stopped, audio: .zero, viewport: ViewportSize(width: 100, height: 100))
+        XCTAssertTrue(frame.allowsAmbientMotion)
+
+        let data = try JSONEncoder().encode(settings)
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        object.removeValue(forKey: "ambientMotionPaused")
+        let legacyData = try JSONSerialization.data(withJSONObject: object)
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: legacyData)
+        XCTAssertFalse(decoded.ambientMotionPaused)
+    }
+
+    func testDefaultSettingsMatchActivationPolicy() {
+        let settings = AppSettings()
+        XCTAssertEqual(settings.screensaverTimeout, 180)
+        XCTAssertFalse(settings.allowScreensaverWhenPaused)
+        XCTAssertEqual(settings.selectedTheme, .constellation)
+        XCTAssertEqual(settings.displayMode, .single)
+        XCTAssertFalse(settings.appleTTMLProviderEnabled)
+        XCTAssertFalse(settings.llmEnrichmentEnabled)
+        XCTAssertFalse(settings.showDockIcon)
+    }
+}
+
+extension TrackMetadata {
+    static let fixture = TrackMetadata(
+        persistentID: "ABC123",
+        title: "Night Drive",
+        artist: "Lumina",
+        album: "Test Album",
+        duration: 184.4,
+        artworkData: Data([1, 2, 3])
+    )
+}
+
+extension CachedTrackData {
+    static let fixture = CachedTrackData(
+        schemaVersion: CachedTrackData.currentSchemaVersion,
+        cachedAt: Date(timeIntervalSince1970: 1_700_000_000),
+        lyrics: TimedTrackLyrics(
+            lines: [TimedLine(words: [TimedWord(text: "night", start: 1, end: 2)])],
+            quality: .wordSynced,
+            providerID: "test"
+        ),
+        enrichment: TrackEnrichment(
+            cues: [EnrichedCue(lineIndex: 0, wordIndex: 0, emoji: "🌙", landmark: nil)],
+            providerID: "test-rules"
+        )
+    )
+}

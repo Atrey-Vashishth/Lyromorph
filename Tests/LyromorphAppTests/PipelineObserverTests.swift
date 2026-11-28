@@ -1,0 +1,61 @@
+import XCTest
+import AppKit
+@testable import Lyromorph
+import LuminaCore
+import LuminaMusicBridge
+import LuminaLyrics
+
+@MainActor
+final class PipelineObserverTests: XCTestCase {
+    func testStartupDeliversCachedLyricsWithoutTerminatingObserver() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let track = TrackMetadata(
+            persistentID: "PIPELINE-OBSERVER-TEST",
+            title: "Observer Test",
+            artist: "Lumina",
+            album: "Test Album",
+            duration: 120
+        )
+        let expectedLyrics = TimedTrackLyrics(
+            lines: [TimedLine(words: [TimedWord(text: "hello", start: 0, end: 1)])],
+            quality: .wordSynced,
+            providerID: "fixture"
+        )
+        let cache = DiskTrackCacheStore(directory: directory)
+        try await cache.save(
+            CachedTrackData(
+                cachedAt: Date(timeIntervalSince1970: 1_700_000_000),
+                lyrics: expectedLyrics,
+                enrichment: TrackEnrichment(cues: [], providerID: "fixture")
+            ),
+            for: track
+        )
+        let defaults = UserDefaults(suiteName: "LuminaPipelineObserverTests")!
+        defaults.removePersistentDomain(forName: "LuminaPipelineObserverTests")
+        let music = MusicPlaybackCoordinator(scripting: ObserverMockMusicScripting(track: track))
+        let model = AppModel(defaults: defaults, musicCoordinator: music, cacheDirectory: directory)
+
+        _ = NSApplication.shared
+        await model.start()
+        try await Task.sleep(for: .milliseconds(300))
+
+        XCTAssertEqual(model.frameState.lyrics, expectedLyrics)
+    }
+}
+
+private actor ObserverMockMusicScripting: MusicScripting {
+    let track: TrackMetadata
+    init(track: TrackMetadata) { self.track = track }
+
+    func playerPosition() async throws -> TimeInterval { 0 }
+    func playerState() async throws -> PlaybackState { .playing }
+    func currentTrack() async throws -> TrackMetadata? { track }
+    func artworkData() async throws -> Data? { nil }
+    func permissionStatus() async -> PermissionStatus { .granted }
+    func requestPermission() async -> PermissionStatus { .granted }
+    func playPause() async throws {}
+    func nextTrack() async throws {}
+    func previousTrack() async throws {}
+    func seek(to seconds: TimeInterval) async throws {}
+}

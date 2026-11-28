@@ -1,0 +1,16 @@
+# Notices
+
+## Project
+
+Lyromorph is a native macOS companion for Apple Music.
+
+Copyright © 2026 Atrey Vashishth. Lyromorph is licensed under the Apache License, Version 2.0. See `LICENSE`.
+
+## Third-Party Services and Material
+
+- **Apple Music, MusicKit, MapKit, Core Audio, SwiftUI, Metal, NaturalLanguage, Security, and other Apple frameworks** are supplied by Apple Inc. and are used under Apple’s platform terms. Apple motion artwork is not bundled or reproduced.
+- **LRCLIB** is an external lyrics service at `https://lrclib.net`. Lyrics, metadata, and artwork belong to their respective owners. Review LRCLIB’s current terms before public or commercial use.
+- **Apple TTML / Apple Music credentials** are optional user-supplied credentials. No Apple token, developer key, or paid service credential is bundled.
+- **OpenAI-compatible / Ollama endpoints** are optional and configured by the user. Their providers’ terms apply.
+
+No third-party source code is vendored in this repository. Third-party service content is fetched at runtime and cached locally only as described in `PRIVACY.md`.

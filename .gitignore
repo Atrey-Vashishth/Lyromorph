@@ -1,0 +1,28 @@
+# Build artifacts
+.build/
+build/
+DerivedData/
+.swiftpm/
+Lyromorph.xcodeproj/
+*.dmg
+
+# Xcode user state
+*.xcuserstate
+*.xcscmblueprint
+
+# Agent and local workspace state
+.superpowers/
+
+# macOS
+.DS_Store
+
+# Secrets and signing material
+.env
+.env.*
+*.p8
+*.p12
+*.key
+*.pem
+*.cer
+*.secret
+*.mobileprovision

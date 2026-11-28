@@ -1,0 +1,97 @@
+#!/bin/zsh
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+
+CONFIGURATION=${CONFIGURATION:-Release}
+OUTPUT_DIR=${OUTPUT_DIR:-$ROOT/build}
+SIGN_IDENTITY=${SIGN_IDENTITY:--}
+NOTARIZE=${NOTARIZE:-0}
+NOTARYTOOL_PROFILE=${NOTARYTOOL_PROFILE:-}
+CREATE_DMG=${CREATE_DMG:-1}
+
+APP="$OUTPUT_DIR/Lyromorph.app"
+DMG="$OUTPUT_DIR/Lyromorph.dmg"
+CONTENTS="$APP/Contents"
+EXECUTABLE="$CONTENTS/MacOS/Lyromorph"
+RESOURCES="$CONTENTS/Resources"
+
+if [[ "$CONFIGURATION" != "Debug" && "$CONFIGURATION" != "Release" ]]; then
+    print "CONFIGURATION must be Debug or Release" >&2
+    exit 2
+fi
+
+BUILD_CONFIGURATION=$(print "$CONFIGURATION" | tr '[:upper:]' '[:lower:]')
+swift build -c "$BUILD_CONFIGURATION"
+if [[ ! -f App/Resources/AppIcon.png ]]; then
+    swift Scripts/generate-icon.swift
+fi
+
+mkdir -p "$OUTPUT_DIR"
+rm -rf "$APP" "$DMG"
+mkdir -p "$CONTENTS/MacOS" "$RESOURCES"
+cp ".build/out/Products/$CONFIGURATION/Lyromorph" "$EXECUTABLE"
+cp App/Info.plist "$CONTENTS/Info.plist"
+cp App/Resources/AppIcon.png "$RESOURCES/AppIcon.png"
+ditto ".build/out/Products/$CONFIGURATION/LuminaVisuals_LuminaVisuals.bundle" "$RESOURCES/LuminaVisuals_LuminaVisuals.bundle"
+
+plutil -replace CFBundleExecutable -string Lyromorph "$CONTENTS/Info.plist"
+plutil -replace CFBundleIdentifier -string com.lyromorph.music "$CONTENTS/Info.plist"
+plutil -replace CFBundleName -string Lyromorph "$CONTENTS/Info.plist"
+plutil -replace CFBundleShortVersionString -string 1.0.0 "$CONTENTS/Info.plist"
+plutil -replace CFBundleVersion -string 1 "$CONTENTS/Info.plist"
+plutil -replace LSMinimumSystemVersion -string 15.0 "$CONTENTS/Info.plist"
+plutil -lint "$CONTENTS/Info.plist"
+
+test -x "$EXECUTABLE"
+test -s "$RESOURCES/AppIcon.png"
+test -d "$RESOURCES/LuminaVisuals_LuminaVisuals.bundle"
+
+codesign --force --sign "$SIGN_IDENTITY" --options runtime --entitlements App/Lyromorph.entitlements "$APP"
+codesign --verify --deep --strict --verbose=2 "$APP"
+
+if [[ "$CREATE_DMG" == "1" ]]; then
+    STAGING="$OUTPUT_DIR/dmg"
+    rm -rf "$STAGING"
+    mkdir -p "$STAGING"
+    ditto "$APP" "$STAGING/Lyromorph.app"
+    ln -s /Applications "$STAGING/Applications"
+    hdiutil create -volname Lyromorph -srcfolder "$STAGING" -ov -format UDZO "$DMG"
+    rm -rf "$STAGING"
+fi
+
+if [[ "$NOTARIZE" == "1" ]]; then
+    if [[ "$SIGN_IDENTITY" == "-" ]]; then
+        print "NOTARIZE=1 requires a Developer ID Application identity in SIGN_IDENTITY" >&2
+        exit 2
+    fi
+    if [[ -z "$NOTARYTOOL_PROFILE" ]]; then
+        print "NOTARIZE=1 requires NOTARYTOOL_PROFILE" >&2
+        exit 2
+    fi
+    if [[ "$CREATE_DMG" != "1" ]]; then
+        print "NOTARIZE=1 requires CREATE_DMG=1" >&2
+        exit 2
+    fi
+    xcrun notarytool submit "$DMG" --keychain-profile "$NOTARYTOOL_PROFILE" --wait
+    xcrun stapler staple "$DMG"
+    xcrun stapler validate "$DMG"
+    spctl -a -t open --context context:primary-signature -vv "$DMG"
+
+    MOUNT_DIR="$(mktemp -d "$OUTPUT_DIR/notarized.XXXXXX")"
+    cleanup_notarized_mount() {
+        hdiutil detach "$MOUNT_DIR" -quiet > /dev/null 2>&1 || true
+        rmdir "$MOUNT_DIR" 2> /dev/null || true
+    }
+    trap cleanup_notarized_mount EXIT
+    hdiutil attach "$DMG" -nobrowse -readonly -mountpoint "$MOUNT_DIR" > /dev/null
+    spctl -a -t execute -vv "$MOUNT_DIR/Lyromorph.app"
+    cleanup_notarized_mount
+    trap - EXIT
+fi
+
+print "$APP"
+if [[ "$CREATE_DMG" == "1" ]]; then
+    print "$DMG"
+fi

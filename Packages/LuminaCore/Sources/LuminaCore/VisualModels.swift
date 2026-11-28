@@ -1,0 +1,133 @@
+import Foundation
+
+public struct RGBColor: Codable, Hashable, Sendable {
+    public var red: Double
+    public var green: Double
+    public var blue: Double
+    public var opacity: Double
+
+    public init(red: Double, green: Double, blue: Double, opacity: Double = 1) {
+        self.red = Self.clamp(red)
+        self.green = Self.clamp(green)
+        self.blue = Self.clamp(blue)
+        self.opacity = Self.clamp(opacity)
+    }
+
+    private static func clamp(_ value: Double) -> Double {
+        value.isFinite ? min(1, max(0, value)) : 0
+    }
+}
+
+public struct ColorPalette: Codable, Hashable, Sendable {
+    public var primary: RGBColor
+    public var secondary: RGBColor
+    public var accent: RGBColor
+    public var deepBackground: RGBColor
+
+    public init(primary: RGBColor, secondary: RGBColor, accent: RGBColor, deepBackground: RGBColor) {
+        self.primary = primary
+        self.secondary = secondary
+        self.accent = accent
+        self.deepBackground = deepBackground
+    }
+
+    public static let fallback = ColorPalette(
+        primary: RGBColor(red: 0.24, green: 0.48, blue: 0.95),
+        secondary: RGBColor(red: 0.45, green: 0.24, blue: 0.8),
+        accent: RGBColor(red: 0.2, green: 0.78, blue: 0.95),
+        deepBackground: RGBColor(red: 0.015, green: 0.018, blue: 0.035)
+    )
+}
+
+public enum EdgeGlowAnimationStyle: String, Codable, CaseIterable, Hashable, Sendable {
+    case flowingGradient
+    case breathingPulse
+    case spectrumWave
+    case auroraDrift
+}
+
+public enum EdgeGlowColorMode: Codable, Hashable, Sendable {
+    case dynamicAlbumArt
+    case customGradient([RGBColor])
+}
+
+public enum MinimalBackdropMode: String, Codable, CaseIterable, Hashable, Sendable {
+    case ambientCanvas
+    case pureBlack
+}
+
+public struct EdgeGlowConfig: Codable, Hashable, Sendable {
+    public var isEnabled: Bool
+    public var thickness: Double
+    public var intensity: Double
+    public var animationStyle: EdgeGlowAnimationStyle
+    public var colorMode: EdgeGlowColorMode
+    public var audioReactivity: Double
+    public var cornerRadius: Double
+
+    public init(
+        isEnabled: Bool = true,
+        thickness: Double = 0.35,
+        intensity: Double = 0.8,
+        animationStyle: EdgeGlowAnimationStyle = .flowingGradient,
+        colorMode: EdgeGlowColorMode = .dynamicAlbumArt,
+        audioReactivity: Double = 0.65,
+        cornerRadius: Double = 28
+    ) {
+        self.isEnabled = isEnabled
+        self.thickness = Self.clamp(thickness, upper: 1)
+        self.intensity = Self.clamp(intensity, upper: 1.5)
+        self.animationStyle = animationStyle
+        self.colorMode = colorMode
+        self.audioReactivity = Self.clamp(audioReactivity, upper: 1)
+        self.cornerRadius = cornerRadius.isFinite ? max(0, cornerRadius) : 0
+    }
+
+    private static func clamp(_ value: Double, upper: Double) -> Double {
+        value.isFinite ? min(upper, max(0, value)) : 0
+    }
+}
+
+public struct ViewportSize: Codable, Hashable, Sendable {
+    public var width: Double
+    public var height: Double
+
+    public init(width: Double, height: Double) {
+        self.width = width.isFinite ? max(0, width) : 0
+        self.height = height.isFinite ? max(0, height) : 0
+    }
+}
+
+public struct VisualizerFrameState: Sendable {
+    public var playback: PlaybackSnapshot
+    public var audio: AudioEnergySnapshot
+    public var lyrics: TimedTrackLyrics?
+    public var enrichment: TrackEnrichment?
+    public var palette: ColorPalette
+    public var edgeGlow: EdgeGlowConfig
+    public var viewport: ViewportSize
+    public var showsClock: Bool
+    public var allowsAmbientMotion: Bool
+
+    public init(
+        playback: PlaybackSnapshot,
+        audio: AudioEnergySnapshot,
+        lyrics: TimedTrackLyrics? = nil,
+        enrichment: TrackEnrichment? = nil,
+        palette: ColorPalette = .fallback,
+        edgeGlow: EdgeGlowConfig = EdgeGlowConfig(),
+        viewport: ViewportSize,
+        showsClock: Bool = true,
+        allowsAmbientMotion: Bool = true
+    ) {
+        self.playback = playback
+        self.audio = audio
+        self.lyrics = lyrics
+        self.enrichment = enrichment
+        self.palette = palette
+        self.edgeGlow = edgeGlow
+        self.viewport = viewport
+        self.showsClock = showsClock
+        self.allowsAmbientMotion = allowsAmbientMotion
+    }
+}

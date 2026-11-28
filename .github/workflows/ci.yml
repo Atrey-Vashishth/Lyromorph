@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-package:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          swift --version
+          xcodebuild -version
+
+      - name: Test local packages
+        run: |
+          set -e
+          for package in LuminaCore LuminaMusicBridge LuminaAudio LuminaLyrics LuminaVisuals; do
+            swift test --package-path "Packages/$package"
+          done
+
+      - name: Test app integration
+        run: swift test
+
+      - name: Build Release
+        run: swift build -c release
+
+      - name: Package app and DMG
+        run: Scripts/package-app.sh
+
+      - name: Test notarization command flow
+        run: Scripts/test-notarization-flow.sh
+
+      - name: Verify package
+        run: |
+          codesign --verify --deep --strict --verbose=2 build/Lyromorph.app
+          plutil -lint build/Lyromorph.app/Contents/Info.plist
+          test -s build/Lyromorph.app/Contents/Resources/AppIcon.png
+          test -d build/Lyromorph.app/Contents/Resources/LuminaVisuals_LuminaVisuals.bundle
+          test -s build/Lyromorph.dmg
+          codesign -dv build/Lyromorph.app 2>&1 | grep 'runtime' > /dev/null
+          hdiutil verify build/Lyromorph.dmg

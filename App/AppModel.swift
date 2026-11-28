@@ -1,0 +1,458 @@
+import AppKit
+import Foundation
+import Observation
+import QuartzCore
+import SwiftUI
+import LuminaCore
+import LuminaMusicBridge
+import LuminaAudio
+import LuminaLyrics
+import LuminaVisuals
+
+@MainActor
+@Observable
+final class AppModel {
+    @ObservationIgnored let musicCoordinator: MusicPlaybackCoordinator
+    @ObservationIgnored let audioEngine: AudioAnalysisEngine
+    @ObservationIgnored private let cache: DiskTrackCacheStore
+    @ObservationIgnored private let secrets: KeychainSecretsStore
+    @ObservationIgnored private var pipeline: TrackPipeline
+    @ObservationIgnored private var lyricsCoordinator: LyricsCoordinator
+    @ObservationIgnored private let defaults: UserDefaults
+
+    @ObservationIgnored private(set) lazy var displays = DisplayOrchestrator(model: self)
+    @ObservationIgnored private(set) lazy var idleScreensaver = IdleScreensaverManager(model: self)
+    @ObservationIgnored private(set) lazy var globalShortcut = GlobalShortcutController()
+
+    var settings: AppSettings {
+        didSet {
+            persistSettings()
+            if oldValue.appleTTMLProviderEnabled != settings.appleTTMLProviderEnabled ||
+                oldValue.llmEnrichmentEnabled != settings.llmEnrichmentEnabled {
+                rebuildProviders()
+            }
+            if oldValue.showDockIcon != settings.showDockIcon {
+                NSApp.setActivationPolicy(settings.showDockIcon ? .regular : .accessory)
+            }
+            if oldValue.globalShortcut != settings.globalShortcut {
+                globalShortcut.update(shortcut: settings.globalShortcut) { [weak self] in
+                    self?.toggleDedicatedDisplay()
+                }
+            }
+        }
+    }
+    private(set) var frameState: VisualizerFrameState
+    private(set) var lifecycle: WindowLifecycleState = .menuBarIdle
+    private(set) var isVisible = false
+    var automationPermission: PermissionStatus = .unknown
+    var audioPermission: AudioCapturePermissionStatus = .unknown
+    var appleTokenNeedsRefresh = false
+    var connectionTestStatus = ""
+    var hybridCredentialError: String?
+    var isTestingHybridConnection = false
+    var isSavingHybridCredentials = false
+    var systemReduceMotion = false
+    var showingOnboarding = false
+    var showingGlowSettings = false
+
+    @ObservationIgnored private var hasStarted = false
+    @ObservationIgnored private var frameTask: Task<Void, Never>?
+    @ObservationIgnored private var playbackTask: Task<Void, Never>?
+    @ObservationIgnored private var audioTask: Task<Void, Never>?
+    @ObservationIgnored private var pipelineTask: Task<Void, Never>?
+    @ObservationIgnored private var currentTrackID: String?
+    @ObservationIgnored private var currentArtworkData: Data?
+    @ObservationIgnored private var paletteAnimation: PaletteInterpolator?
+    @ObservationIgnored private var credentialOperations = LatestOperation()
+
+    init(
+        defaults: UserDefaults = .standard,
+        musicCoordinator: MusicPlaybackCoordinator? = nil,
+        cacheDirectory: URL? = nil
+    ) {
+        self.defaults = defaults
+        self.musicCoordinator = musicCoordinator ?? MusicPlaybackCoordinator()
+        self.audioEngine = AudioAnalysisEngine()
+        let cache = DiskTrackCacheStore(directory: cacheDirectory)
+        self.cache = cache
+        self.secrets = KeychainSecretsStore()
+        let coordinator = LyricsCoordinator.zeroKeyDefault
+        self.lyricsCoordinator = coordinator
+        self.pipeline = TrackPipeline(lyricsCoordinator: coordinator, cache: cache)
+        let loadedSettings = AppModel.loadSettings(defaults: defaults, legacyDefaults: UserDefaults(suiteName: "com.lumina.music"))
+        self.settings = loadedSettings
+        self.frameState = VisualizerFrameState(
+            playback: .stopped,
+            audio: .zero,
+            edgeGlow: loadedSettings.edgeGlow,
+            viewport: ViewportSize(width: 1_440, height: 900),
+            showsClock: loadedSettings.showsClock
+        )
+        let legacyDefaults = UserDefaults(suiteName: "com.lumina.music")
+        let completedOnboarding = defaults.bool(forKey: "hasCompletedOnboarding") || (legacyDefaults?.bool(forKey: "hasCompletedOnboarding") ?? false)
+        self.showingOnboarding = !completedOnboarding
+        rebuildProviders()
+    }
+
+    var playback: PlaybackSnapshot { frameState.playback }
+    var isPlaying: Bool { playback.isPlaying }
+
+    func start() async {
+        guard !hasStarted else { return }
+        hasStarted = true
+        NSApp.setActivationPolicy(settings.showDockIcon ? .regular : .accessory)
+        await musicCoordinator.start()
+        observePlayback()
+        observeAudio()
+        observePipeline()
+        await musicCoordinator.engine.refresh()
+        await refreshPermissions()
+        globalShortcut.update(shortcut: settings.globalShortcut) { [weak self] in
+            self?.toggleDedicatedDisplay()
+        }
+        idleScreensaver.start()
+        setVisible(false)
+    }
+
+    func frameState(for size: CGSize) -> VisualizerFrameState {
+        var state = frameState
+        state.viewport = ViewportSize(width: size.width, height: size.height)
+        state.edgeGlow = settings.edgeGlow
+        state.showsClock = settings.showsClock
+        let allowsMotion = MotionPolicy.allowsAmbientMotion(
+            systemReducedMotion: systemReduceMotion,
+            userPaused: settings.ambientMotionPaused
+        )
+        state.allowsAmbientMotion = allowsMotion
+        if let paletteAnimation {
+            state.palette = paletteAnimation.palette(at: CACurrentMediaTime(), allowsMotion: allowsMotion)
+        }
+        return state
+    }
+
+    func setVisible(_ visible: Bool) {
+        isVisible = visible
+        audioEngine.setVisible(visible)
+        if visible {
+            startFrameLoop()
+        } else {
+            frameTask?.cancel()
+            frameTask = nil
+        }
+    }
+
+    func selectDisplayMode(_ mode: DisplayMode) {
+        guard settings.displayMode != mode else { return }
+        settings.displayMode = mode
+        switch lifecycle {
+        case .dedicatedSingle, .dedicatedSplit, .dedicatedMirrored:
+            showDedicated(mode)
+        default:
+            break
+        }
+    }
+
+    func showDedicated(_ mode: DisplayMode? = nil) {
+        if let mode { settings.displayMode = mode }
+        displays.showDedicated(mode: settings.displayMode)
+    }
+
+    func hideDedicated() {
+        displays.hideDedicated()
+    }
+
+    func toggleDedicatedDisplay() {
+        switch lifecycle {
+        case .menuBarIdle: showDedicated()
+        case .screensaverActive: displays.dismissScreensaver()
+        default: hideDedicated()
+        }
+    }
+
+    func activateScreensaver() {
+        displays.activateScreensaver()
+    }
+
+    func setLifecycle(_ state: WindowLifecycleState) {
+        lifecycle = state
+        setVisible(state != .menuBarIdle)
+    }
+
+    func transportActions() -> TransportActions {
+        TransportActions(
+            playPause: { [weak self] in
+                guard let self else { return }
+                Task { await self.musicCoordinator.engine.playPause() }
+            },
+            next: { [weak self] in
+                guard let self else { return }
+                Task { await self.musicCoordinator.engine.nextTrack() }
+            },
+            previous: { [weak self] in
+                guard let self else { return }
+                Task { await self.musicCoordinator.engine.previousTrack() }
+            },
+            seek: { [weak self] seconds in
+                guard let self else { return }
+                Task { try? await self.musicCoordinator.engine.seek(to: seconds) }
+            }
+        )
+    }
+
+    func refreshPermissions() async {
+        automationPermission = await musicCoordinator.automationPermission()
+        audioPermission = audioEngine.capturePermission
+    }
+
+    func requestAutomationPermission() async {
+        automationPermission = await musicCoordinator.requestAutomationPermission()
+    }
+
+    func requestAudioPermission() {
+        audioEngine.setVisible(true)
+        Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            audioPermission = audioEngine.capturePermission
+            audioEngine.setVisible(isVisible)
+        }
+    }
+
+    func completeOnboarding() {
+        showingOnboarding = false
+        defaults.set(true, forKey: "hasCompletedOnboarding")
+    }
+
+    @discardableResult
+    func saveHybridCredentials(mediaUserToken: String? = nil, llmAPIKey: String? = nil, llmBaseURL: String? = nil) async -> Bool {
+        let operation = credentialOperations.begin()
+        isSavingHybridCredentials = true
+        isTestingHybridConnection = false
+        hybridCredentialError = nil
+        defer {
+            if credentialOperations.isCurrent(operation) { isSavingHybridCredentials = false }
+        }
+        var succeeded = true
+        if let mediaUserToken {
+            let tokenWriteSucceeded = mediaUserToken.isEmpty
+                ? secrets.remove(.mediaUserToken)
+                : secrets.set(mediaUserToken, for: .mediaUserToken)
+            succeeded = tokenWriteSucceeded && succeeded
+            if tokenWriteSucceeded, !mediaUserToken.isEmpty {
+                await lyricsCoordinator.clearAppleTokenWarning()
+                guard credentialOperations.isCurrent(operation) else { return false }
+                appleTokenNeedsRefresh = false
+            }
+        }
+        if let llmAPIKey {
+            succeeded = (llmAPIKey.isEmpty
+                ? secrets.remove(.llmAPIKey)
+                : secrets.set(llmAPIKey, for: .llmAPIKey)) && succeeded
+        }
+        if let llmBaseURL {
+            succeeded = (llmBaseURL.isEmpty
+                ? secrets.remove(.llmBaseURL)
+                : secrets.set(llmBaseURL, for: .llmBaseURL)) && succeeded
+        }
+        guard credentialOperations.isCurrent(operation) else { return false }
+        if !succeeded {
+            hybridCredentialError = "Keychain could not save these credentials. Check your input and try again."
+        } else {
+            connectionTestStatus = "Credentials saved in Keychain."
+        }
+        return succeeded
+    }
+
+    func storedLLMBaseURL() -> String? {
+        secrets.string(for: .llmBaseURL)
+    }
+
+    func testHybridConnection() async {
+        let operation = credentialOperations.begin()
+        isTestingHybridConnection = true
+        isSavingHybridCredentials = false
+        hybridCredentialError = nil
+        connectionTestStatus = "Testing…"
+        defer {
+            if credentialOperations.isCurrent(operation) { isTestingHybridConnection = false }
+        }
+        guard let base = secrets.string(for: .llmBaseURL), !base.isEmpty else {
+            hybridCredentialError = "Add an LLM base URL first."
+            connectionTestStatus = ""
+            return
+        }
+        do {
+            let url = try LLMEnrichmentProvider.validatedEndpoint(base)
+            let modelsURL = url.path.hasSuffix("/v1") ? url.appending(path: "models") : url.appending(path: "/v1/models")
+            var request = URLRequest(url: modelsURL)
+            request.timeoutInterval = 10
+            if let key = secrets.string(for: .llmAPIKey), !key.isEmpty {
+                request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+            }
+            let (_, response) = try await URLSession.shared.data(for: request)
+            guard credentialOperations.isCurrent(operation) else { return }
+            if let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) {
+                connectionTestStatus = "Connection succeeded."
+            } else {
+                hybridCredentialError = "Server returned HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0). Check the base URL and API key."
+                connectionTestStatus = ""
+            }
+        } catch {
+            guard credentialOperations.isCurrent(operation) else { return }
+            hybridCredentialError = "Connection failed: \(error.localizedDescription)"
+            connectionTestStatus = ""
+        }
+    }
+
+    func clearTrackCache() async {
+        try? await cache.clear()
+        frameState.lyrics = nil
+        frameState.enrichment = nil
+        if let track = playback.track { await pipeline.start(for: track) }
+    }
+
+    private func observePlayback() {
+        playbackTask = Task { [weak self] in
+            guard let self else { return }
+            for await snapshot in self.musicCoordinator.engine.snapshots {
+                self.handlePlayback(snapshot)
+            }
+        }
+    }
+
+    private func observeAudio() {
+        audioTask = Task { [weak self] in
+            guard let self else { return }
+            for await snapshot in self.audioEngine.snapshots {
+                self.frameState.audio = snapshot
+                self.audioPermission = self.audioEngine.capturePermission
+            }
+        }
+    }
+
+    private func observePipeline() {
+        guard pipelineTask == nil else { return }
+        let stream = pipeline.events
+        pipelineTask = Task { [weak self] in
+            guard let self else { return }
+            for await event in stream {
+                switch event {
+                case let .lyricsReady(trackID, lyrics):
+                    guard trackID == self.currentTrackID else { continue }
+                    self.frameState.lyrics = lyrics
+                case let .completed(trackID, data):
+                    guard trackID == self.currentTrackID else { continue }
+                    self.frameState.lyrics = data.lyrics
+                    self.frameState.enrichment = data.enrichment
+                case let .failed(trackID, message):
+                    guard trackID == self.currentTrackID else { continue }
+                    self.connectionTestStatus = message
+                }
+                self.appleTokenNeedsRefresh = await self.lyricsCoordinator.appleTokenNeedsRefresh
+            }
+        }
+    }
+
+    private func handlePlayback(_ snapshot: PlaybackSnapshot) {
+        var resolved = snapshot
+        if resolved.track?.persistentID == currentTrackID, resolved.track?.artworkData == nil {
+            resolved.track?.artworkData = currentArtworkData
+        }
+        let trackID = resolved.track?.persistentID
+        let newArtwork = resolved.track?.artworkData
+        let artworkChanged = newArtwork != currentArtworkData
+        if resolved != frameState.playback { frameState.playback = resolved }
+
+        if currentTrackID == trackID {
+            if artworkChanged {
+                currentArtworkData = newArtwork
+                if let track = resolved.track { extractPalette(from: track) }
+            }
+            return
+        }
+        currentTrackID = trackID
+        currentArtworkData = newArtwork
+        frameState.lyrics = nil
+        frameState.enrichment = nil
+        guard let track = resolved.track else {
+            paletteAnimation = PaletteInterpolator(from: frameState.palette, to: .fallback, startedAt: CACurrentMediaTime())
+            return
+        }
+        Task { await pipeline.start(for: track) }
+        if newArtwork != nil { extractPalette(from: track) }
+    }
+
+    private func extractPalette(from track: TrackMetadata) {
+        guard let data = track.artworkData else { return }
+        Task.detached(priority: .utility) { [weak self] in
+            guard let palette = ColorPaletteExtractor.extract(from: data) else { return }
+            await MainActor.run {
+                guard let self, self.currentTrackID == track.persistentID else { return }
+                self.paletteAnimation = PaletteInterpolator(from: self.frameState.palette, to: palette, startedAt: CACurrentMediaTime())
+                self.frameState.palette = palette
+            }
+        }
+    }
+
+    private func startFrameLoop() {
+        guard frameTask == nil else { return }
+        frameTask = Task { [weak self] in
+            guard let self else { return }
+            while !Task.isCancelled && self.isVisible {
+                let snapshot = await self.musicCoordinator.engine.currentSnapshot()
+                self.handlePlayback(snapshot)
+                if let paletteAnimation {
+                    let allowsMotion = MotionPolicy.allowsAmbientMotion(
+                        systemReducedMotion: self.systemReduceMotion,
+                        userPaused: self.settings.ambientMotionPaused
+                    )
+                    self.frameState.palette = paletteAnimation.palette(at: CACurrentMediaTime(), allowsMotion: allowsMotion)
+                }
+                let allowsMotion = MotionPolicy.allowsAmbientMotion(
+                    systemReducedMotion: self.systemReduceMotion,
+                    userPaused: self.settings.ambientMotionPaused,
+                    isActive: self.isVisible
+                )
+                try? await Task.sleep(for: .milliseconds(allowsMotion ? 8 : 33))
+            }
+        }
+    }
+
+    private func rebuildProviders() {
+        let providers: [any LyricsProvider] = settings.appleTTMLProviderEnabled
+            ? [AppleTTMLProvider(secrets: secrets), LRCLIBProvider()]
+            : [LRCLIBProvider()]
+        let enrichment: [any EnrichmentProvider] = settings.llmEnrichmentEnabled
+            ? [LLMEnrichmentProvider(secrets: secrets), LocalRuleEnrichmentProvider()]
+            : [LocalRuleEnrichmentProvider()]
+        lyricsCoordinator = LyricsCoordinator(providers: providers)
+        pipelineTask?.cancel()
+        pipelineTask = nil
+        let oldPipeline = pipeline
+        Task { await oldPipeline.stop() }
+        pipeline = TrackPipeline(
+            lyricsCoordinator: lyricsCoordinator,
+            enrichmentProviders: enrichment,
+            cache: cache
+        )
+        observePipeline()
+        if let track = playback.track { Task { await pipeline.start(for: track) } }
+    }
+
+    private func persistSettings() {
+        guard let data = try? JSONEncoder().encode(settings) else { return }
+        defaults.set(data, forKey: "AppSettings.v1")
+    }
+
+    static func loadSettings(defaults: UserDefaults, legacyDefaults: UserDefaults? = nil) -> AppSettings {
+        if let data = defaults.data(forKey: "AppSettings.v1"),
+           let settings = try? JSONDecoder().decode(AppSettings.self, from: data) {
+            return settings
+        }
+        if let legacyData = legacyDefaults?.data(forKey: "AppSettings.v1"),
+           let settings = try? JSONDecoder().decode(AppSettings.self, from: legacyData) {
+            defaults.set(legacyData, forKey: "AppSettings.v1")
+            return settings
+        }
+        return AppSettings()
+    }
+}
