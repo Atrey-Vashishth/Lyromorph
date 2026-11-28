@@ -3,11 +3,11 @@ import Foundation
 import Observation
 import QuartzCore
 import SwiftUI
-import LuminaCore
-import LuminaMusicBridge
-import LuminaAudio
-import LuminaLyrics
-import LuminaVisuals
+import LyromorphCore
+import LyromorphMusicBridge
+import LyromorphAudio
+import LyromorphLyrics
+import LyromorphVisuals
 
 @MainActor
 @Observable
@@ -79,7 +79,7 @@ final class AppModel {
         let coordinator = LyricsCoordinator.zeroKeyDefault
         self.lyricsCoordinator = coordinator
         self.pipeline = TrackPipeline(lyricsCoordinator: coordinator, cache: cache)
-        let loadedSettings = AppModel.loadSettings(defaults: defaults, legacyDefaults: UserDefaults(suiteName: "com.lumina.music"))
+        let loadedSettings = AppModel.loadSettings(defaults: defaults)
         self.settings = loadedSettings
         self.frameState = VisualizerFrameState(
             playback: .stopped,
@@ -88,8 +88,7 @@ final class AppModel {
             viewport: ViewportSize(width: 1_440, height: 900),
             showsClock: loadedSettings.showsClock
         )
-        let legacyDefaults = UserDefaults(suiteName: "com.lumina.music")
-        let completedOnboarding = defaults.bool(forKey: "hasCompletedOnboarding") || (legacyDefaults?.bool(forKey: "hasCompletedOnboarding") ?? false)
+        let completedOnboarding = defaults.bool(forKey: "hasCompletedOnboarding")
         self.showingOnboarding = !completedOnboarding
         rebuildProviders()
     }
@@ -383,14 +382,17 @@ final class AppModel {
 
     private func extractPalette(from track: TrackMetadata) {
         guard let data = track.artworkData else { return }
-        Task.detached(priority: .utility) { [weak self] in
+        let trackID = track.persistentID
+        Task.detached(priority: .utility) { [weak self, data, trackID] in
             guard let palette = ColorPaletteExtractor.extract(from: data) else { return }
-            await MainActor.run {
-                guard let self, self.currentTrackID == track.persistentID else { return }
-                self.paletteAnimation = PaletteInterpolator(from: self.frameState.palette, to: palette, startedAt: CACurrentMediaTime())
-                self.frameState.palette = palette
-            }
+            await self?.applyPalette(palette, trackID: trackID)
         }
+    }
+
+    private func applyPalette(_ palette: ColorPalette, trackID: String) {
+        guard currentTrackID == trackID else { return }
+        paletteAnimation = PaletteInterpolator(from: frameState.palette, to: palette, startedAt: CACurrentMediaTime())
+        frameState.palette = palette
     }
 
     private func startFrameLoop() {
@@ -443,14 +445,9 @@ final class AppModel {
         defaults.set(data, forKey: "AppSettings.v1")
     }
 
-    static func loadSettings(defaults: UserDefaults, legacyDefaults: UserDefaults? = nil) -> AppSettings {
+    static func loadSettings(defaults: UserDefaults) -> AppSettings {
         if let data = defaults.data(forKey: "AppSettings.v1"),
            let settings = try? JSONDecoder().decode(AppSettings.self, from: data) {
-            return settings
-        }
-        if let legacyData = legacyDefaults?.data(forKey: "AppSettings.v1"),
-           let settings = try? JSONDecoder().decode(AppSettings.self, from: legacyData) {
-            defaults.set(legacyData, forKey: "AppSettings.v1")
             return settings
         }
         return AppSettings()
