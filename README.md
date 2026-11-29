@@ -14,7 +14,7 @@ Lyromorph does not replace Music.app, install a plug-in, require SIP changes, or
 ## Build and Open
 
 ```bash
-git clone <your-repository-url>
+git clone https://github.com/Atrey-Vashishth/Lyromorph
 cd Lyromorph
 Scripts/package-app.sh
 open build/Lyromorph.app
