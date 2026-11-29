@@ -1,8 +1,8 @@
 import Carbon
 import SwiftUI
-import LuminaCore
-import LuminaVisuals
-import LuminaLyrics
+import LyromorphCore
+import LyromorphVisuals
+import LyromorphLyrics
 
 struct SettingsView: View {
     let model: AppModel

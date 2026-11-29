@@ -47,6 +47,10 @@ System Audio Recording permission may be denied or Music.app may not be outputti
 - **Legacy cache:** Lyromorph preserves `~/Library/Application Support/Lumina/Cache/` for rollback. If you no longer want that copy, quit Lyromorph and move the legacy folder to an archive location or to Trash yourself.
 - **Credentials:** remove optional entries through the Keychain or Advanced credential controls. Do not store credentials in UserDefaults. Review `PRIVACY.md` before deleting anything.
 
+## Upgrading from Lumina
+
+Missing settings and onboarding state in `com.lyromorph.music` fall back to `com.lumina.music` without deleting the old suite. Keychain reads prefer `com.lyromorph.music.secrets`, fall back to `com.lumina.music.secrets`, and clear both services when credentials are removed. The legacy lyrics cache is copied once; later cache resets do not restore it.
+
 ## Roll Back
 
 Install the previous known-good DMG and quit the newer app before replacing it. Your cache and preferences may remain. If a new release breaks playback, clear the track cache before reporting the issue.

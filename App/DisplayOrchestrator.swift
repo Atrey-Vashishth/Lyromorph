@@ -1,7 +1,7 @@
 import AppKit
 import CoreGraphics
 import SwiftUI
-import LuminaCore
+import LyromorphCore
 
 @MainActor
 final class DisplayOrchestrator {
@@ -88,7 +88,7 @@ final class DisplayOrchestrator {
 
     private func createWindow(on screen: NSScreen, theme: VisualizerThemeKind?, level: NSWindow.Level) {
         guard let model else { return }
-        let window = NSWindow(
+        let window = VisualizerWindow(
             contentRect: screen.frame,
             styleMask: [.borderless],
             backing: .buffered,
@@ -158,6 +158,10 @@ final class DisplayOrchestrator {
         guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return false }
         return CGDisplayIsBuiltin(number.uint32Value) != 0
     }
+}
+
+private final class VisualizerWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
 }
 
 private final class WindowCloseHandler: NSObject, NSWindowDelegate {

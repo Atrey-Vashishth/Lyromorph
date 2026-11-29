@@ -2,14 +2,14 @@ import XCTest
 import AppKit
 import CoreGraphics
 @testable import Lyromorph
-import LuminaCore
+import LyromorphCore
 
 @MainActor
 final class DisplayOrchestratorTests: XCTestCase {
     func testLaunchDedicatedDisplayCreatesOnscreenWindow() async throws {
         _ = NSApplication.shared
-        let defaults = UserDefaults(suiteName: "LuminaDisplayTests")!
-        defaults.removePersistentDomain(forName: "LuminaDisplayTests")
+        let defaults = UserDefaults(suiteName: "LyromorphDisplayTests")!
+        defaults.removePersistentDomain(forName: "LyromorphDisplayTests")
         let model = AppModel(defaults: defaults)
         defer { model.hideDedicated() }
 
@@ -25,5 +25,20 @@ final class DisplayOrchestratorTests: XCTestCase {
             return width > 100 && height > 100
         }
         XCTAssertFalse(largeWindows.isEmpty, "Launch Dedicated Display must create an onscreen full-screen window")
+    }
+
+    func testDedicatedDisplayCanBecomeKeyForInteractiveControls() async throws {
+        _ = NSApplication.shared
+        let defaults = UserDefaults(suiteName: "LyromorphDisplayFocusTests")!
+        defaults.removePersistentDomain(forName: "LyromorphDisplayFocusTests")
+        let model = AppModel(defaults: defaults)
+        defer { model.hideDedicated() }
+
+        model.showDedicated(.single)
+
+        let window = try XCTUnwrap(NSApp.windows.first {
+            $0.isVisible && $0.styleMask == [.borderless] && $0.level == .floating
+        })
+        XCTAssertTrue(window.canBecomeKey, "Theme and display controls need key-window focus to stay open")
     }
 }

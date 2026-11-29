@@ -14,16 +14,16 @@ settings:
     ARCHS: arm64
     ONLY_ACTIVE_ARCH: YES
 packages:
-  LuminaCore:
-    path: Packages/LuminaCore
-  LuminaMusicBridge:
-    path: Packages/LuminaMusicBridge
-  LuminaAudio:
-    path: Packages/LuminaAudio
-  LuminaLyrics:
-    path: Packages/LuminaLyrics
-  LuminaVisuals:
-    path: Packages/LuminaVisuals
+  LyromorphCore:
+    path: Packages/LyromorphCore
+  LyromorphMusicBridge:
+    path: Packages/LyromorphMusicBridge
+  LyromorphAudio:
+    path: Packages/LyromorphAudio
+  LyromorphLyrics:
+    path: Packages/LyromorphLyrics
+  LyromorphVisuals:
+    path: Packages/LyromorphVisuals
 targets:
   Lyromorph:
     type: application
@@ -39,11 +39,11 @@ targets:
     entitlements:
       path: App/Lyromorph.entitlements
     dependencies:
-      - package: LuminaCore
-      - package: LuminaMusicBridge
-      - package: LuminaAudio
-      - package: LuminaLyrics
-      - package: LuminaVisuals
+      - package: LyromorphCore
+      - package: LyromorphMusicBridge
+      - package: LyromorphAudio
+      - package: LyromorphLyrics
+      - package: LyromorphVisuals
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.lyromorph.music

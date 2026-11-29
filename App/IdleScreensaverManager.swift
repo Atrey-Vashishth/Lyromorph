@@ -1,7 +1,7 @@
 import AppKit
 import CoreGraphics
 import IOKit.pwr_mgt
-import LuminaCore
+import LyromorphCore
 
 @MainActor
 final class IdleScreensaverManager {

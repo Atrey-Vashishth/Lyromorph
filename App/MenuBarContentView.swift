@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
-import LuminaCore
-import LuminaVisuals
+import LyromorphCore
+import LyromorphVisuals
 
 struct MenuBarContentView: View {
     let model: AppModel

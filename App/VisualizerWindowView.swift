@@ -1,6 +1,6 @@
 import SwiftUI
-import LuminaCore
-import LuminaVisuals
+import LyromorphCore
+import LyromorphVisuals
 
 struct VisualizerWindowView: View {
     let model: AppModel

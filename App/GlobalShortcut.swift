@@ -1,6 +1,6 @@
 import Carbon
 import Foundation
-import LuminaCore
+import LyromorphCore
 
 @MainActor
 final class GlobalShortcutController {

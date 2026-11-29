@@ -79,7 +79,7 @@ final class AppModel {
         let coordinator = LyricsCoordinator.zeroKeyDefault
         self.lyricsCoordinator = coordinator
         self.pipeline = TrackPipeline(lyricsCoordinator: coordinator, cache: cache)
-        let loadedSettings = AppModel.loadSettings(defaults: defaults)
+        let loadedSettings = AppModel.loadSettings(defaults: defaults, legacyDefaults: UserDefaults(suiteName: "com.lumina.music"))
         self.settings = loadedSettings
         self.frameState = VisualizerFrameState(
             playback: .stopped,
@@ -88,7 +88,8 @@ final class AppModel {
             viewport: ViewportSize(width: 1_440, height: 900),
             showsClock: loadedSettings.showsClock
         )
-        let completedOnboarding = defaults.bool(forKey: "hasCompletedOnboarding")
+        let legacyDefaults = UserDefaults(suiteName: "com.lumina.music")
+        let completedOnboarding = defaults.bool(forKey: "hasCompletedOnboarding") || (legacyDefaults?.bool(forKey: "hasCompletedOnboarding") ?? false)
         self.showingOnboarding = !completedOnboarding
         rebuildProviders()
     }
@@ -445,9 +446,14 @@ final class AppModel {
         defaults.set(data, forKey: "AppSettings.v1")
     }
 
-    static func loadSettings(defaults: UserDefaults) -> AppSettings {
+    static func loadSettings(defaults: UserDefaults, legacyDefaults: UserDefaults? = nil) -> AppSettings {
         if let data = defaults.data(forKey: "AppSettings.v1"),
            let settings = try? JSONDecoder().decode(AppSettings.self, from: data) {
+            return settings
+        }
+        if let legacyData = legacyDefaults?.data(forKey: "AppSettings.v1"),
+           let settings = try? JSONDecoder().decode(AppSettings.self, from: legacyData) {
+            defaults.set(legacyData, forKey: "AppSettings.v1")
             return settings
         }
         return AppSettings()

@@ -1,9 +1,9 @@
 import XCTest
 import AppKit
 @testable import Lyromorph
-import LuminaCore
-import LuminaMusicBridge
-import LuminaLyrics
+import LyromorphCore
+import LyromorphMusicBridge
+import LyromorphLyrics
 
 @MainActor
 final class PipelineObserverTests: XCTestCase {
@@ -13,7 +13,7 @@ final class PipelineObserverTests: XCTestCase {
         let track = TrackMetadata(
             persistentID: "PIPELINE-OBSERVER-TEST",
             title: "Observer Test",
-            artist: "Lumina",
+            artist: "Lyromorph",
             album: "Test Album",
             duration: 120
         )
@@ -31,8 +31,8 @@ final class PipelineObserverTests: XCTestCase {
             ),
             for: track
         )
-        let defaults = UserDefaults(suiteName: "LuminaPipelineObserverTests")!
-        defaults.removePersistentDomain(forName: "LuminaPipelineObserverTests")
+        let defaults = UserDefaults(suiteName: "LyromorphPipelineObserverTests")!
+        defaults.removePersistentDomain(forName: "LyromorphPipelineObserverTests")
         let music = MusicPlaybackCoordinator(scripting: ObserverMockMusicScripting(track: track))
         let model = AppModel(defaults: defaults, musicCoordinator: music, cacheDirectory: directory)
 

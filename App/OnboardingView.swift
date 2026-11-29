@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
-import LuminaMusicBridge
-import LuminaAudio
+import LyromorphMusicBridge
+import LyromorphAudio
 
 struct OnboardingView: View {
     let model: AppModel

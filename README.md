@@ -36,7 +36,7 @@ Local ad-hoc signing is supported for development. It is **not** notarized or su
 3. Start playback in Music.app.
 4. Choose **Launch Dedicated Display**.
 
-Lyromorph also appears in the menu bar. Enable **Settings → General → Show Lyromorph in the Dock** if desired.
+Lyromorph also appears in the menu bar. Enable **Settings → General → Show Lyromorph in the Dock** if desired. Existing Lumina settings, onboarding state, cached lyrics, and Keychain credentials are preserved through legacy migration; see `SUPPORT.md`.
 
 ## Controls
 
@@ -54,11 +54,11 @@ Lyromorph has no analytics or tracking. LRCLIB receives basic track metadata for
 
 The project uses local SwiftPM modules:
 
-- `LuminaCore`
-- `LuminaMusicBridge`
-- `LuminaAudio`
-- `LuminaLyrics`
-- `LuminaVisuals`
+- `LyromorphCore`
+- `LyromorphMusicBridge`
+- `LyromorphAudio`
+- `LyromorphLyrics`
+- `LyromorphVisuals`
 
 Run every check:
 

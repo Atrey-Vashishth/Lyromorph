@@ -1,0 +1,182 @@
+import AppKit
+import CoreVideo
+import Foundation
+import LyromorphCore
+
+public protocol MonotonicClock: Sendable {
+    func now() -> TimeInterval
+}
+
+public struct SystemMonotonicClock: MonotonicClock {
+    public init() {}
+    public func now() -> TimeInterval { CACurrentMediaTime() }
+}
+
+public actor PlaybackSyncEngine: PlaybackSource {
+    public static let driftPollInterval: TimeInterval = 2
+    public static let driftSnapThreshold: TimeInterval = 0.080
+
+    public nonisolated let snapshots: AsyncStream<PlaybackSnapshot>
+    private let continuation: AsyncStream<PlaybackSnapshot>.Continuation
+    private let scripting: any MusicScripting
+    private let clock: any MonotonicClock
+
+    private var track: TrackMetadata?
+    private var state: PlaybackState = .stopped
+    private var anchorPosition: TimeInterval = 0
+    private var anchorTime: TimeInterval = 0
+    private var duration: TimeInterval = 0
+    private var pollTask: Task<Void, Never>?
+    private var wakeTask: Task<Void, Never>?
+    private var revision: UInt64 = 0
+    private var latestRefreshID: UInt64 = 0
+
+    public init(scripting: any MusicScripting, clock: any MonotonicClock = SystemMonotonicClock()) {
+        self.scripting = scripting
+        self.clock = clock
+        let stream = AsyncStream<PlaybackSnapshot>.makeStream(bufferingPolicy: .bufferingNewest(32))
+        self.snapshots = stream.stream
+        self.continuation = stream.continuation
+    }
+
+    deinit {
+        pollTask?.cancel()
+        wakeTask?.cancel()
+        continuation.finish()
+    }
+
+    public func start() {
+        guard pollTask == nil else { return }
+        pollTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(Self.driftPollInterval))
+                guard !Task.isCancelled else { return }
+                await self?.performDriftCheck()
+            }
+        }
+        wakeTask = Task { [weak self] in
+            let notifications = NSWorkspace.shared.notificationCenter.notifications(named: NSWorkspace.didWakeNotification)
+            for await _ in notifications {
+                await self?.refresh()
+            }
+        }
+    }
+
+    public func stop() {
+        pollTask?.cancel()
+        wakeTask?.cancel()
+        pollTask = nil
+        wakeTask = nil
+    }
+
+    public func currentSnapshot() -> PlaybackSnapshot {
+        snapshot(at: clock.now())
+    }
+
+    public func interpolatedPosition(at time: TimeInterval) -> TimeInterval {
+        guard state == .playing else { return anchorPosition }
+        let elapsed = max(0, time - anchorTime)
+        let position = max(0, anchorPosition + elapsed)
+        return duration > 0 ? min(position, duration) : position
+    }
+
+    public func reanchor(
+        track newTrack: TrackMetadata?,
+        state newState: PlaybackState,
+        position: TimeInterval,
+        at time: TimeInterval? = nil
+    ) {
+        revision &+= 1
+        if track?.persistentID != newTrack?.persistentID {
+            duration = newTrack?.duration ?? 0
+        } else if let newDuration = newTrack?.duration, newDuration > 0 {
+            duration = newDuration
+        }
+        track = newTrack
+        state = newState
+        anchorTime = time ?? clock.now()
+        let safePosition = position.isFinite ? max(0, position) : 0
+        anchorPosition = duration > 0 ? min(safePosition, duration) : safePosition
+        continuation.yield(snapshot(at: anchorTime))
+    }
+
+    public func performDriftCheck() async {
+        guard state == .playing else { return }
+        let startRevision = revision
+        let requestedAt = clock.now()
+        do {
+            let measuredPosition = try await scripting.playerPosition()
+            let receivedAt = clock.now()
+            guard revision == startRevision else { return }
+            let measuredAt = (requestedAt + receivedAt) * 0.5
+            let drift = measuredPosition - interpolatedPosition(at: measuredAt)
+            if abs(drift) > Self.driftSnapThreshold {
+                let correctedPosition = measuredPosition + max(0, receivedAt - measuredAt)
+                reanchor(track: track, state: state, position: correctedPosition, at: receivedAt)
+            }
+        } catch {
+            // A transient Music.app exit is handled by workspace termination notifications.
+        }
+    }
+
+    public func refresh() async {
+        latestRefreshID &+= 1
+        let requestID = latestRefreshID
+        let startRevision = revision
+        do {
+            let requestedAt = clock.now()
+            let position = try await scripting.playerPosition()
+            let positionReceivedAt = clock.now()
+            let playerState = try await scripting.playerState()
+            let currentTrack = try await scripting.currentTrack()
+            let committedAt = clock.now()
+            guard latestRefreshID == requestID, revision == startRevision else { return }
+            let measuredAt = (requestedAt + positionReceivedAt) * 0.5
+            let resolvedPosition = playerState == .playing
+                ? position + max(0, committedAt - measuredAt)
+                : position
+            reanchor(track: currentTrack, state: playerState, position: resolvedPosition, at: committedAt)
+        } catch let error as MusicBridgeError where error == .musicNotRunning {
+            guard latestRefreshID == requestID, revision == startRevision else { return }
+            reanchor(track: nil, state: .stopped, position: 0)
+        } catch {
+            // Keep the last valid anchor during transient Apple Event failures.
+        }
+    }
+
+    public func playPause() async {
+        do {
+            try await scripting.playPause()
+            await refresh()
+        } catch {}
+    }
+
+    public func nextTrack() async {
+        do {
+            try await scripting.nextTrack()
+            await refresh()
+        } catch {}
+    }
+
+    public func previousTrack() async {
+        do {
+            try await scripting.previousTrack()
+            await refresh()
+        } catch {}
+    }
+
+    public func seek(to seconds: TimeInterval, at time: TimeInterval? = nil) async throws {
+        try await scripting.seek(to: seconds)
+        reanchor(track: track, state: state, position: seconds, at: time)
+    }
+
+    private func snapshot(at time: TimeInterval) -> PlaybackSnapshot {
+        PlaybackSnapshot(
+            track: track,
+            state: state,
+            position: interpolatedPosition(at: time),
+            duration: duration,
+            sampledAt: time
+        )
+    }
+}
