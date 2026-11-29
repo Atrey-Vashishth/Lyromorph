@@ -36,7 +36,7 @@ Local ad-hoc signing is supported for development. It is **not** notarized or su
 3. Start playback in Music.app.
 4. Choose **Launch Dedicated Display**.
 
-Lyromorph also appears in the menu bar. Enable **Settings → General → Show Lyromorph in the Dock** if desired. Existing Lumina settings, onboarding state, cached lyrics, and Keychain credentials are preserved through legacy migration; see `SUPPORT.md`.
+Lyromorph also appears in the menu bar. Enable **Settings → General → Show Lyromorph in the Dock** if desired. Existing Lyromorph settings, onboarding state, cached lyrics, and Keychain credentials are preserved through legacy migration; see `SUPPORT.md`.
 
 ## Controls
 
