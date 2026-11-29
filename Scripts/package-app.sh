@@ -24,6 +24,7 @@ fi
 
 BUILD_CONFIGURATION=$(print "$CONFIGURATION" | tr '[:upper:]' '[:lower:]')
 swift build -c "$BUILD_CONFIGURATION"
+BIN_DIR="$(swift build -c "$BUILD_CONFIGURATION" --show-bin-path)"
 if [[ ! -f App/Resources/AppIcon.png ]]; then
     swift Scripts/generate-icon.swift
 fi
@@ -31,10 +32,10 @@ fi
 mkdir -p "$OUTPUT_DIR"
 rm -rf "$APP" "$DMG"
 mkdir -p "$CONTENTS/MacOS" "$RESOURCES"
-cp ".build/out/Products/$CONFIGURATION/Lyromorph" "$EXECUTABLE"
+cp "$BIN_DIR/Lyromorph" "$EXECUTABLE"
 cp App/Info.plist "$CONTENTS/Info.plist"
 cp App/Resources/AppIcon.png "$RESOURCES/AppIcon.png"
-ditto ".build/out/Products/$CONFIGURATION/LyromorphVisuals_LyromorphVisuals.bundle" "$RESOURCES/LyromorphVisuals_LyromorphVisuals.bundle"
+ditto "$BIN_DIR/LyromorphVisuals_LyromorphVisuals.bundle" "$RESOURCES/LyromorphVisuals_LyromorphVisuals.bundle"
 
 plutil -replace CFBundleExecutable -string Lyromorph "$CONTENTS/Info.plist"
 plutil -replace CFBundleIdentifier -string com.lyromorph.music "$CONTENTS/Info.plist"

@@ -11,8 +11,25 @@ export CALL_LOG="$TEMP_ROOT/calls.log"
 OUTPUT_DIR="$TEMP_ROOT/output"
 mkdir -p "$MOCK_BIN" "$OUTPUT_DIR"
 : > "$CALL_LOG"
+export FIXTURE_BIN_DIR="$TEMP_ROOT/alternate-bin"
+mkdir -p "$FIXTURE_BIN_DIR/LyromorphVisuals_LyromorphVisuals.bundle/Shaders"
+cat > "$FIXTURE_BIN_DIR/Lyromorph" <<'EOF'
+#!/bin/zsh
+exit 0
+EOF
+chmod +x "$FIXTURE_BIN_DIR/Lyromorph"
+touch "$FIXTURE_BIN_DIR/LyromorphVisuals_LyromorphVisuals.bundle/Shaders/EdgeGlow.metal"
 
-for tool in swift codesign xcrun spctl; do
+cat > "$MOCK_BIN/swift" <<'EOF'
+#!/bin/zsh
+print -r -- "$0:t $*" >> "$CALL_LOG"
+if [[ "$*" == *"--show-bin-path"* ]]; then
+    print -r -- "$FIXTURE_BIN_DIR"
+fi
+EOF
+chmod +x "$MOCK_BIN/swift"
+
+for tool in codesign xcrun spctl; do
     cat > "$MOCK_BIN/$tool" <<'EOF'
 #!/bin/zsh
 print -r -- "$0:t $*" >> "$CALL_LOG"
@@ -52,6 +69,7 @@ NOTARYTOOL_PROFILE="test-profile" \
 NOTARIZE=1 \
 Scripts/package-app.sh > /dev/null
 
+cmp "$FIXTURE_BIN_DIR/Lyromorph" "$OUTPUT_DIR/Lyromorph.app/Contents/MacOS/Lyromorph"
 grep -F "xcrun stapler validate $OUTPUT_DIR/Lyromorph.dmg" "$CALL_LOG" > /dev/null
 grep -F "spctl -a -t open --context context:primary-signature -vv $OUTPUT_DIR/Lyromorph.dmg" "$CALL_LOG" > /dev/null
 awk -v prefix="spctl -a -t execute -vv $OUTPUT_DIR/" -v suffix="/Lyromorph.app" '
