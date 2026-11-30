@@ -10,7 +10,7 @@ public struct AppleTTMLProvider: LyricsProvider {
 
     public init(
         secrets: any SecretsStore = KeychainSecretsStore(),
-        session: URLSession = .shared,
+        session: URLSession = URLSession(configuration: .ephemeral),
         endpoint: URL = URL(string: "https://amp-api.music.apple.com/v1/catalog/us/songs")!
     ) {
         self.secrets = secrets

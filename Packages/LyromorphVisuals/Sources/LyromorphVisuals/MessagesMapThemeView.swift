@@ -165,7 +165,9 @@ private struct TypingIndicatorBubble: View {
     }
 }
 
+#if DEBUG
 #Preview("Messages + Map") {
     MessagesMapThemeView(state: .previewFastVocals)
         .frame(width: 1_000, height: 750)
 }
+#endif

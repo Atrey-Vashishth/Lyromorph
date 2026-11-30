@@ -241,6 +241,7 @@ private struct LyromorphTransportButtonStyle: ButtonStyle {
     }
 }
 
+#if DEBUG
 #Preview("Minimal Ambient") {
     MinimalCanvasThemeView(state: .previewFastVocals, backdropMode: .constant(.ambientCanvas))
         .frame(width: 1_200, height: 750)
@@ -250,3 +251,4 @@ private struct LyromorphTransportButtonStyle: ButtonStyle {
     MinimalCanvasThemeView(state: .previewFastVocals, backdropMode: .constant(.pureBlack))
         .frame(width: 1_200, height: 750)
 }
+#endif

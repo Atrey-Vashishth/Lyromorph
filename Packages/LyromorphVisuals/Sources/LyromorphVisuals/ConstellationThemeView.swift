@@ -99,7 +99,9 @@ public struct ConstellationThemeView: VisualizerTheme {
     }
 }
 
+#if DEBUG
 #Preview("Constellation") {
     ConstellationThemeView(state: .previewFastVocals)
         .frame(width: 1_200, height: 750)
 }
+#endif

@@ -8,8 +8,10 @@ import LyromorphLyrics
 @MainActor
 final class PipelineObserverTests: XCTestCase {
     func testStartupDeliversCachedLyricsWithoutTerminatingObserver() async throws {
-        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
-        defer { try? FileManager.default.removeItem(at: directory) }
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let directory = root.appending(path: "Lyromorph/Cache", directoryHint: .isDirectory)
+        let legacyDirectory = root.appending(path: "Lumina/Cache", directoryHint: .isDirectory)
         let track = TrackMetadata(
             persistentID: "PIPELINE-OBSERVER-TEST",
             title: "Observer Test",
@@ -22,7 +24,7 @@ final class PipelineObserverTests: XCTestCase {
             quality: .wordSynced,
             providerID: "fixture"
         )
-        let cache = DiskTrackCacheStore(directory: directory)
+        let cache = DiskTrackCacheStore(directory: directory, legacyDirectory: legacyDirectory)
         try await cache.save(
             CachedTrackData(
                 cachedAt: Date(timeIntervalSince1970: 1_700_000_000),
@@ -33,8 +35,10 @@ final class PipelineObserverTests: XCTestCase {
         )
         let defaults = UserDefaults(suiteName: "LyromorphPipelineObserverTests")!
         defaults.removePersistentDomain(forName: "LyromorphPipelineObserverTests")
+        let legacy = UserDefaults(suiteName: "LuminaPipelineObserverTests")!
+        legacy.removePersistentDomain(forName: "LuminaPipelineObserverTests")
         let music = MusicPlaybackCoordinator(scripting: ObserverMockMusicScripting(track: track))
-        let model = AppModel(defaults: defaults, musicCoordinator: music, cacheDirectory: directory)
+        let model = AppModel(defaults: defaults, legacyDefaults: legacy, musicCoordinator: music, cacheDirectory: directory, legacyCacheDirectory: legacyDirectory)
 
         _ = NSApplication.shared
         await model.start()

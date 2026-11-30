@@ -2,10 +2,17 @@
 
 Lyromorph is a native macOS companion for **Apple Music**. It turns Music.app playback into a quiet desk display with synchronized lyrics, reactive edge glow, constellation and kinetic typography, Messages-style MapKit cards, and an OLED minimal player.
 
+## Provenance and Verification
+
+Lyromorph was generated with AI coding tools under human maintainer direction. Architecture, licensing, and release decisions were reviewed iteratively by the maintainer and independent AI code/security reviewers. This is not a claim of comprehensive human code review.
+
+Automated verification covers **95 XCTest tests**, fresh-clone Release packaging, and GitHub CI on Swift 6.1.2/Xcode 16.4. Human interactive testing of Music.app permissions, physical multi-display layouts, MapKit rendering, live Apple TTML/LLM providers, and Developer ID notarization has not been documented. Treat those paths as unverified.
+
 ## Requirements
 
 - macOS **15.0 or later**
 - Apple Silicon Mac
+- **Xcode 16.4 or later**, including Swift 6.1.2 and the macOS 15 SDK
 - Music.app
 - Optional: Apple Music Automation and System Audio Recording permissions
 

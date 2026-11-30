@@ -131,6 +131,43 @@ final class PlaybackSyncEngineTests: XCTestCase {
         let sought = await scripting.lastSeek
         XCTAssertEqual(sought, 42)
     }
+
+    func testDriftCheckDoesNotScriptWithoutPermission() async {
+        let scripting = MockMusicScripting()
+        await scripting.setPermission(.denied)
+        let engine = PlaybackSyncEngine(scripting: scripting, clock: TestClock(now: 100))
+        await engine.reanchor(track: .bridgeFixture, state: .playing, position: 10)
+
+        await engine.performDriftCheck()
+
+        let positionCalls = await scripting.positionCalls
+        XCTAssertEqual(positionCalls, 0)
+    }
+
+    func testTransportErrorsPropagate() async {
+        let scripting = MockMusicScripting()
+        await scripting.setTransportError(MusicBridgeError.automationDenied)
+        let engine = PlaybackSyncEngine(scripting: scripting, clock: TestClock(now: 100))
+
+        do {
+            try await engine.playPause()
+            XCTFail("playPause must surface automation denial")
+        } catch {
+            XCTAssertEqual(error as? MusicBridgeError, .automationDenied)
+        }
+        do {
+            try await engine.nextTrack()
+            XCTFail("nextTrack must surface automation denial")
+        } catch {
+            XCTAssertEqual(error as? MusicBridgeError, .automationDenied)
+        }
+        do {
+            try await engine.previousTrack()
+            XCTFail("previousTrack must surface automation denial")
+        } catch {
+            XCTAssertEqual(error as? MusicBridgeError, .automationDenied)
+        }
+    }
 }
 
 final class PlaybackNotificationTests: XCTestCase {
@@ -160,32 +197,99 @@ final class PlaybackNotificationTests: XCTestCase {
     func testMalformedPlayingNotificationIsIgnored() {
         XCTAssertNil(MusicNotificationObserver.parse(userInfo: ["Player State": "Playing", "Artist": "Nobody"]))
     }
+
+    func testCoordinatorUsesScriptedTrackInsteadOfForgedMetadata() async throws {
+        let center = DistributedNotificationCenter()
+        let observer = MusicNotificationObserver(center: center)
+        let scripting = MockMusicScripting()
+        let coordinator = MusicPlaybackCoordinator(observer: observer, scripting: scripting)
+        let recorder = SnapshotRecorder()
+        await coordinator.start()
+        let collection = Task {
+            for await snapshot in coordinator.engine.snapshots {
+                await recorder.record(snapshot.track?.persistentID)
+            }
+        }
+
+        for id in ["FORGED-1", "FORGED-2"] {
+            center.postNotificationName(
+                MusicNotificationObserver.playerInfoNotification,
+                object: nil,
+                userInfo: [
+                    "Player State": "Playing",
+                    "Name": "Forged Track",
+                    "Artist": "Attacker",
+                    "Album": "Untrusted",
+                    "PersistentID": id,
+                    "Total Time": 100_000,
+                    "Player Position": 12.5
+                ]
+            )
+        }
+        try? await Task.sleep(for: .milliseconds(350))
+        collection.cancel()
+        await coordinator.stop()
+
+        let ids = await recorder.ids
+        XCTAssertFalse(ids.contains("FORGED-1"))
+        XCTAssertFalse(ids.contains("FORGED-2"))
+        XCTAssertTrue(ids.contains("TRACK-1"))
+        let refreshCount = await scripting.currentTrackCalls
+        XCTAssertEqual(refreshCount, 1)
+    }
+}
+
+actor SnapshotRecorder {
+    var ids: [String] = []
+    func record(_ id: String?) {
+        if let id { ids.append(id) }
+    }
 }
 
 actor MockMusicScripting: MusicScripting {
     var position: TimeInterval = 0
     var state: PlaybackState = .playing
     var track: TrackMetadata? = .bridgeFixture
+    var permission: PermissionStatus = .granted
+    var positionCalls = 0
+    var currentTrackCalls = 0
     var lastSeek: TimeInterval?
     var onPlayerPosition: (@Sendable () async -> Void)?
     var positionError: Error?
+    var transportError: Error?
 
     func setPosition(_ value: TimeInterval) { position = value }
     func setOnPlayerPosition(_ action: @escaping @Sendable () async -> Void) { onPlayerPosition = action }
     func setPositionError(_ error: Error?) { positionError = error }
+    func setTransportError(_ error: Error?) { transportError = error }
+    func setPermission(_ value: PermissionStatus) { permission = value }
     func playerPosition() async throws -> TimeInterval {
+        positionCalls += 1
         await onPlayerPosition?()
         if let positionError { throw positionError }
         return position
     }
     func playerState() async throws -> PlaybackState { state }
-    func currentTrack() async throws -> TrackMetadata? { track }
+    func currentTrack() async throws -> TrackMetadata? {
+        currentTrackCalls += 1
+        return track
+    }
     func artworkData() async throws -> Data? { nil }
-    func permissionStatus() async -> PermissionStatus { .granted }
-    func requestPermission() async -> PermissionStatus { .granted }
-    func playPause() async throws { state = state == .playing ? .paused : .playing }
-    func nextTrack() async throws {}
-    func previousTrack() async throws {}
+    func permissionStatus() async -> PermissionStatus { permission }
+    func requestPermission() async -> PermissionStatus {
+        permission = .granted
+        return permission
+    }
+    func playPause() async throws {
+        if let transportError { throw transportError }
+        state = state == .playing ? .paused : .playing
+    }
+    func nextTrack() async throws {
+        if let transportError { throw transportError }
+    }
+    func previousTrack() async throws {
+        if let transportError { throw transportError }
+    }
     func seek(to seconds: TimeInterval) async throws { position = seconds; lastSeek = seconds }
 }
 

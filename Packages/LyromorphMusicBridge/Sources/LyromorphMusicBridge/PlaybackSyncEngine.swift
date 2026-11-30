@@ -102,6 +102,7 @@ public actor PlaybackSyncEngine: PlaybackSource {
 
     public func performDriftCheck() async {
         guard state == .playing else { return }
+        guard await scripting.permissionStatus() == .granted else { return }
         let startRevision = revision
         let requestedAt = clock.now()
         do {
@@ -120,6 +121,7 @@ public actor PlaybackSyncEngine: PlaybackSource {
     }
 
     public func refresh() async {
+        guard await scripting.permissionStatus() == .granted else { return }
         latestRefreshID &+= 1
         let requestID = latestRefreshID
         let startRevision = revision
@@ -144,25 +146,19 @@ public actor PlaybackSyncEngine: PlaybackSource {
         }
     }
 
-    public func playPause() async {
-        do {
-            try await scripting.playPause()
-            await refresh()
-        } catch {}
+    public func playPause() async throws {
+        try await scripting.playPause()
+        await refresh()
     }
 
-    public func nextTrack() async {
-        do {
-            try await scripting.nextTrack()
-            await refresh()
-        } catch {}
+    public func nextTrack() async throws {
+        try await scripting.nextTrack()
+        await refresh()
     }
 
-    public func previousTrack() async {
-        do {
-            try await scripting.previousTrack()
-            await refresh()
-        } catch {}
+    public func previousTrack() async throws {
+        try await scripting.previousTrack()
+        await refresh()
     }
 
     public func seek(to seconds: TimeInterval, at time: TimeInterval? = nil) async throws {

@@ -10,7 +10,16 @@ final class DisplayOrchestratorTests: XCTestCase {
         _ = NSApplication.shared
         let defaults = UserDefaults(suiteName: "LyromorphDisplayTests")!
         defaults.removePersistentDomain(forName: "LyromorphDisplayTests")
-        let model = AppModel(defaults: defaults)
+        let legacy = UserDefaults(suiteName: "LuminaDisplayTests")!
+        legacy.removePersistentDomain(forName: "LuminaDisplayTests")
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = AppModel(
+            defaults: defaults,
+            legacyDefaults: legacy,
+            cacheDirectory: root.appending(path: "Lyromorph/Cache", directoryHint: .isDirectory),
+            legacyCacheDirectory: root.appending(path: "Lumina/Cache", directoryHint: .isDirectory)
+        )
         defer { model.hideDedicated() }
 
         model.showDedicated(.single)
@@ -31,7 +40,16 @@ final class DisplayOrchestratorTests: XCTestCase {
         _ = NSApplication.shared
         let defaults = UserDefaults(suiteName: "LyromorphDisplayFocusTests")!
         defaults.removePersistentDomain(forName: "LyromorphDisplayFocusTests")
-        let model = AppModel(defaults: defaults)
+        let legacy = UserDefaults(suiteName: "LuminaDisplayFocusTests")!
+        legacy.removePersistentDomain(forName: "LuminaDisplayFocusTests")
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = AppModel(
+            defaults: defaults,
+            legacyDefaults: legacy,
+            cacheDirectory: root.appending(path: "Lyromorph/Cache", directoryHint: .isDirectory),
+            legacyCacheDirectory: root.appending(path: "Lumina/Cache", directoryHint: .isDirectory)
+        )
         defer { model.hideDedicated() }
 
         model.showDedicated(.single)

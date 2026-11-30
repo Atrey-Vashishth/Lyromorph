@@ -1,3 +1,4 @@
+#if DEBUG
 import Foundation
 import Observation
 import LyromorphCore
@@ -56,3 +57,4 @@ private extension TimedTrackLyrics {
         ], start: 4, end: 6)
     ], quality: .wordSynced, providerID: "preview")
 }
+#endif

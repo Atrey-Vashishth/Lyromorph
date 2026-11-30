@@ -99,7 +99,7 @@ public enum LRCParser {
     }
 
     private static func enhancedWords(in line: String, fallbackStart: TimeInterval) -> [TimedWord] {
-        let pattern = #"<(\d{1,3}:\d{2}(?:\.\d{1,3})?)>([^<]*)"# 
+        let pattern = #"<(\d{1,3}:\d{2}(?:\.\d{1,3})?)>([^<]*)"#
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
         let range = NSRange(line.startIndex..., in: line)
         let matches = regex.matches(in: line, range: range)

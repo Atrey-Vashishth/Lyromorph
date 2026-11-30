@@ -100,7 +100,12 @@ public actor TrackPipeline {
                     await self.publish(.completed(trackID: track.persistentID, data: existing), generation: currentGeneration)
                     if !self.needsLyricsUpgrade(existing) && !self.needsEnrichmentUpgrade(existing) { return }
                 }
-                let lyrics = try await self.lyricsCoordinator.lyrics(for: track)
+                let lyrics: TimedTrackLyrics
+                if let cached, !self.needsLyricsUpgrade(cached) {
+                    lyrics = cached.lyrics
+                } else {
+                    lyrics = try await self.lyricsCoordinator.lyrics(for: track)
+                }
                 try Task.checkCancellation()
                 await self.publish(.lyricsReady(trackID: track.persistentID, lyrics: lyrics), generation: currentGeneration)
                 if lyrics.providerID == "none", lyrics.lines.isEmpty, lyrics.quality == .unsynced {

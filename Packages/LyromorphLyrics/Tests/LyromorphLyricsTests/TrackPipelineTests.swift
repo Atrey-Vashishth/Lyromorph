@@ -71,6 +71,32 @@ final class TrackPipelineTests: XCTestCase {
         await pipeline.stop()
     }
 
+    func testEnrichmentUpgradePreservesHigherPriorityCachedLyrics() async throws {
+        let cache = MemoryTrackCache()
+        var appleLyrics = TimedTrackLyrics.lyricsFixture
+        appleLyrics.providerID = "apple-ttml"
+        let cachedData = CachedTrackData(lyrics: appleLyrics, enrichment: CachedTrackData.lyricsFixture.enrichment)
+        try await cache.save(cachedData, for: .lyricsFixture)
+        let provider = StubLyricsProvider(id: "lrclib", priority: 100, result: .lyricsFixture)
+        let pipeline = TrackPipeline(
+            lyricsCoordinator: LyricsCoordinator(providers: [provider]),
+            enrichmentProviders: [StubEnrichmentProvider(id: "llm")],
+            cache: cache
+        )
+        await pipeline.start(for: .lyricsFixture)
+        let deadline = ContinuousClock.now + .seconds(2)
+        var cached = try await cache.load(for: .lyricsFixture)
+        while cached?.enrichment.providerID != "llm" && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+            cached = try await cache.load(for: .lyricsFixture)
+        }
+        XCTAssertEqual(cached?.lyrics.providerID, "apple-ttml")
+        XCTAssertEqual(cached?.enrichment.providerID, "llm")
+        let calls = await provider.callCount
+        XCTAssertEqual(calls, 0)
+        await pipeline.stop()
+    }
+
     func testTrackChangeCancellationSuppressesStaleEvents() async throws {
         let provider = SlowLyricsProvider()
         let pipeline = TrackPipeline(
@@ -124,6 +150,14 @@ actor StubLyricsProvider: LyricsProvider {
         if let delay { try? await Task.sleep(for: delay) }
         if let error { throw error }
         return result
+    }
+}
+
+actor StubEnrichmentProvider: EnrichmentProvider {
+    let id: String
+    init(id: String) { self.id = id }
+    func enrich(track: TrackMetadata, lyrics: TimedTrackLyrics) async throws -> TrackEnrichment {
+        TrackEnrichment(cues: [], providerID: id)
     }
 }
 

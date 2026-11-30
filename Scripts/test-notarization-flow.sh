@@ -62,6 +62,16 @@ esac
 EOF
 chmod +x "$MOCK_BIN/hdiutil"
 
+cat > "$MOCK_BIN/diskutil" <<'EOF'
+#!/bin/zsh
+print -r -- "$0:t $*" >> "$CALL_LOG"
+if [[ "$1" == "image" && "$2" == "create" && "$3" == "from" ]]; then
+    for argument in "$@"; do output="$argument"; done
+    : > "$output"
+fi
+EOF
+chmod +x "$MOCK_BIN/diskutil"
+
 PATH="$MOCK_BIN:$PATH" \
 OUTPUT_DIR="$OUTPUT_DIR" \
 SIGN_IDENTITY="Developer ID Application: Test" \
@@ -70,6 +80,7 @@ NOTARIZE=1 \
 Scripts/package-app.sh > /dev/null
 
 cmp "$FIXTURE_BIN_DIR/Lyromorph" "$OUTPUT_DIR/Lyromorph.app/Contents/MacOS/Lyromorph"
+grep -F "diskutil image create from --format UDZO --volumeName Lyromorph" "$CALL_LOG" > /dev/null
 grep -F "xcrun stapler validate $OUTPUT_DIR/Lyromorph.dmg" "$CALL_LOG" > /dev/null
 grep -F "spctl -a -t open --context context:primary-signature -vv $OUTPUT_DIR/Lyromorph.dmg" "$CALL_LOG" > /dev/null
 awk -v prefix="spctl -a -t execute -vv $OUTPUT_DIR/" -v suffix="/Lyromorph.app" '
