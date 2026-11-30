@@ -58,7 +58,9 @@ if [[ "$CREATE_DMG" == "1" ]]; then
     mkdir -p "$STAGING"
     ditto "$APP" "$STAGING/Lyromorph.app"
     ln -s /Applications "$STAGING/Applications"
-    diskutil image create from --format UDZO "$STAGING" "$DMG"
+    if ! diskutil image create from --format UDZO "$STAGING" "$DMG"; then
+        hdiutil create -volname Lyromorph -srcfolder "$STAGING" -ov -format UDZO "$DMG"
+    fi
     rm -rf "$STAGING"
 fi
 

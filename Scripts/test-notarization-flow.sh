@@ -65,6 +65,7 @@ chmod +x "$MOCK_BIN/hdiutil"
 cat > "$MOCK_BIN/diskutil" <<'EOF'
 #!/bin/zsh
 print -r -- "$0:t $*" >> "$CALL_LOG"
+if [[ "${DISKUTIL_FAIL:-0}" == "1" ]]; then exit 1; fi
 if [[ "$1" == "image" && "$2" == "create" && "$3" == "from" ]]; then
     for argument in "$@"; do output="$argument"; done
     : > "$output"
@@ -91,5 +92,14 @@ if grep -F "spctl -a -vv $OUTPUT_DIR/Lyromorph.app" "$CALL_LOG" > /dev/null; the
     print "Original app must not be the final Gatekeeper assessment target" >&2
     exit 1
 fi
+
+export DISKUTIL_FAIL=1
+PATH="$MOCK_BIN:$PATH" \
+OUTPUT_DIR="$OUTPUT_DIR" \
+SIGN_IDENTITY="Developer ID Application: Test" \
+NOTARYTOOL_PROFILE="test-profile" \
+NOTARIZE=1 \
+Scripts/package-app.sh > /dev/null
+grep -F "hdiutil create -volname Lyromorph -srcfolder $OUTPUT_DIR/Lyromorph -ov -format UDZO $OUTPUT_DIR/Lyromorph.dmg" "$CALL_LOG" > /dev/null
 
 print "Notarization command flow passed"
