@@ -53,12 +53,12 @@ codesign --force --sign "$SIGN_IDENTITY" --options runtime --entitlements App/Ly
 codesign --verify --deep --strict --verbose=2 "$APP"
 
 if [[ "$CREATE_DMG" == "1" ]]; then
-    STAGING="$OUTPUT_DIR/dmg"
+    STAGING="$OUTPUT_DIR/Lyromorph"
     rm -rf "$STAGING"
     mkdir -p "$STAGING"
     ditto "$APP" "$STAGING/Lyromorph.app"
     ln -s /Applications "$STAGING/Applications"
-    diskutil image create from --format UDZO --volumeName Lyromorph "$STAGING" "$DMG"
+    diskutil image create from --format UDZO "$STAGING" "$DMG"
     rm -rf "$STAGING"
 fi
 

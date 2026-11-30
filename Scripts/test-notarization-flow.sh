@@ -80,7 +80,7 @@ NOTARIZE=1 \
 Scripts/package-app.sh > /dev/null
 
 cmp "$FIXTURE_BIN_DIR/Lyromorph" "$OUTPUT_DIR/Lyromorph.app/Contents/MacOS/Lyromorph"
-grep -F "diskutil image create from --format UDZO --volumeName Lyromorph" "$CALL_LOG" > /dev/null
+grep -F "diskutil image create from --format UDZO $OUTPUT_DIR/Lyromorph" "$CALL_LOG" > /dev/null
 grep -F "xcrun stapler validate $OUTPUT_DIR/Lyromorph.dmg" "$CALL_LOG" > /dev/null
 grep -F "spctl -a -t open --context context:primary-signature -vv $OUTPUT_DIR/Lyromorph.dmg" "$CALL_LOG" > /dev/null
 awk -v prefix="spctl -a -t execute -vv $OUTPUT_DIR/" -v suffix="/Lyromorph.app" '
