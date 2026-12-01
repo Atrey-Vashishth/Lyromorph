@@ -48,6 +48,7 @@ public actor DiskTrackCacheStore: TrackCacheStore {
                 try? Data().write(to: migrationMarker)
             }
         }
+        removeTemporaryFiles()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.sortedKeys]
         decoder.dateDecodingStrategy = .iso8601
@@ -96,8 +97,15 @@ public actor DiskTrackCacheStore: TrackCacheStore {
         lru.removeAll()
         guard FileManager.default.fileExists(atPath: directory.path) else { return }
         let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
-        for file in files where file.pathExtension == "json" {
+        for file in files where file.pathExtension == "json" || file.pathExtension == "tmp" {
             try FileManager.default.removeItem(at: file)
+        }
+    }
+
+    private nonisolated func removeTemporaryFiles() {
+        guard let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else { return }
+        for file in files where file.pathExtension == "tmp" {
+            try? FileManager.default.removeItem(at: file)
         }
     }
 

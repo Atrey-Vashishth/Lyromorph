@@ -88,7 +88,9 @@ public struct VisualizerStageView: View {
     }
 }
 
+#if DEBUG
 #Preview("Stage") {
     VisualizerStageView(state: .previewFastVocals, theme: .constellation)
         .frame(width: 1_200, height: 750)
 }
+#endif

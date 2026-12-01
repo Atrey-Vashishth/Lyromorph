@@ -67,19 +67,21 @@ final class AppModel {
 
     init(
         defaults: UserDefaults = .standard,
+        legacyDefaults: UserDefaults? = UserDefaults(suiteName: "com.lumina.music"),
         musicCoordinator: MusicPlaybackCoordinator? = nil,
-        cacheDirectory: URL? = nil
+        cacheDirectory: URL? = nil,
+        legacyCacheDirectory: URL? = nil
     ) {
         self.defaults = defaults
         self.musicCoordinator = musicCoordinator ?? MusicPlaybackCoordinator()
         self.audioEngine = AudioAnalysisEngine()
-        let cache = DiskTrackCacheStore(directory: cacheDirectory)
+        let cache = DiskTrackCacheStore(directory: cacheDirectory, legacyDirectory: legacyCacheDirectory)
         self.cache = cache
         self.secrets = KeychainSecretsStore()
         let coordinator = LyricsCoordinator.zeroKeyDefault
         self.lyricsCoordinator = coordinator
         self.pipeline = TrackPipeline(lyricsCoordinator: coordinator, cache: cache)
-        let loadedSettings = AppModel.loadSettings(defaults: defaults, legacyDefaults: UserDefaults(suiteName: "com.lumina.music"))
+        let loadedSettings = AppModel.loadSettings(defaults: defaults, legacyDefaults: legacyDefaults)
         self.settings = loadedSettings
         self.frameState = VisualizerFrameState(
             playback: .stopped,
@@ -88,7 +90,6 @@ final class AppModel {
             viewport: ViewportSize(width: 1_440, height: 900),
             showsClock: loadedSettings.showsClock
         )
-        let legacyDefaults = UserDefaults(suiteName: "com.lumina.music")
         let completedOnboarding = defaults.bool(forKey: "hasCompletedOnboarding") || (legacyDefaults?.bool(forKey: "hasCompletedOnboarding") ?? false)
         self.showingOnboarding = !completedOnboarding
         rebuildProviders()
@@ -101,12 +102,13 @@ final class AppModel {
         guard !hasStarted else { return }
         hasStarted = true
         NSApp.setActivationPolicy(settings.showDockIcon ? .regular : .accessory)
+        automationPermission = await musicCoordinator.automationPermission()
         await musicCoordinator.start()
         observePlayback()
         observeAudio()
         observePipeline()
-        await musicCoordinator.engine.refresh()
-        await refreshPermissions()
+        if automationPermission == .granted { await musicCoordinator.engine.refresh() }
+        audioPermission = audioEngine.capturePermission
         globalShortcut.update(shortcut: settings.globalShortcut) { [weak self] in
             self?.toggleDedicatedDisplay()
         }
@@ -182,21 +184,29 @@ final class AppModel {
         TransportActions(
             playPause: { [weak self] in
                 guard let self else { return }
-                Task { await self.musicCoordinator.engine.playPause() }
+                Task { await self.performTransport({ try await self.musicCoordinator.engine.playPause() }) }
             },
             next: { [weak self] in
                 guard let self else { return }
-                Task { await self.musicCoordinator.engine.nextTrack() }
+                Task { await self.performTransport({ try await self.musicCoordinator.engine.nextTrack() }) }
             },
             previous: { [weak self] in
                 guard let self else { return }
-                Task { await self.musicCoordinator.engine.previousTrack() }
+                Task { await self.performTransport({ try await self.musicCoordinator.engine.previousTrack() }) }
             },
             seek: { [weak self] seconds in
                 guard let self else { return }
-                Task { try? await self.musicCoordinator.engine.seek(to: seconds) }
+                Task { await self.performTransport({ try await self.musicCoordinator.engine.seek(to: seconds) }) }
             }
         )
+    }
+
+    private func performTransport(_ operation: @MainActor () async throws -> Void) async {
+        do {
+            try await operation()
+        } catch {
+            connectionTestStatus = "Playback control failed. Check Music.app automation permission."
+        }
     }
 
     func refreshPermissions() async {
@@ -206,6 +216,7 @@ final class AppModel {
 
     func requestAutomationPermission() async {
         automationPermission = await musicCoordinator.requestAutomationPermission()
+        if automationPermission == .granted { await musicCoordinator.engine.refresh() }
     }
 
     func requestAudioPermission() {

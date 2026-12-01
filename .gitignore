@@ -10,6 +10,10 @@ Lyromorph.xcodeproj/
 *.xcuserstate
 *.xcscmblueprint
 
+# Editors
+.idea/
+.vscode/
+
 # Agent and local workspace state
 .superpowers/
 

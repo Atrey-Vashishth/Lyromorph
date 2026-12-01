@@ -12,12 +12,12 @@ jobs:
   test-and-package:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
-      - name: Show toolchain
+      - name: Show and verify toolchain
         run: |
-          swift --version
-          xcodebuild -version
+          swift --version | grep 'Apple Swift version 6.1.2'
+          xcodebuild -version | grep 'Xcode 16.4'
 
       - name: Test local packages
         run: |

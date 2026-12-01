@@ -7,6 +7,7 @@ public actor MusicPlaybackCoordinator {
     private let observer: MusicNotificationObserver
     private let scripting: any MusicScripting
     private var observationTask: Task<Void, Never>?
+    private var refreshTask: Task<Void, Never>?
 
     public init(
         observer: MusicNotificationObserver = MusicNotificationObserver(),
@@ -22,25 +23,27 @@ public actor MusicPlaybackCoordinator {
         guard observationTask == nil else { return }
         await engine.start()
         observationTask = Task { [observer, weak self] in
-            for await event in observer.events {
+            for await _ in observer.events {
                 guard let self else { return }
-                let previousTrackID = await self.engine.currentSnapshot().track?.persistentID
-                if let position = event.position {
-                    await self.engine.reanchor(track: event.track, state: event.state, position: position)
-                } else if event.state == .stopped {
-                    await self.engine.reanchor(track: nil, state: .stopped, position: 0)
-                }
-                if event.state != .stopped,
-                   event.position == nil || previousTrackID != event.track?.persistentID {
-                    await self.engine.refresh()
-                }
+                await self.scheduleRefresh()
             }
+        }
+    }
+
+    private func scheduleRefresh() {
+        refreshTask?.cancel()
+        refreshTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(150))
+            guard !Task.isCancelled else { return }
+            await self?.engine.refresh()
         }
     }
 
     public func stop() async {
         observationTask?.cancel()
         observationTask = nil
+        refreshTask?.cancel()
+        refreshTask = nil
         await engine.stop()
     }
 

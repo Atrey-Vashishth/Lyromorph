@@ -60,7 +60,9 @@ public struct KineticTypographyThemeView: VisualizerTheme {
     }
 }
 
+#if DEBUG
 #Preview("Kinetic Typography") {
     KineticTypographyThemeView(state: .previewFastVocals)
         .frame(width: 1_200, height: 750)
 }
+#endif

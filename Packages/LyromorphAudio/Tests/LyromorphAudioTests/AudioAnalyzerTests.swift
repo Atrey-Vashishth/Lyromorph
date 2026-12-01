@@ -44,6 +44,13 @@ final class AudioAnalyzerTests: XCTestCase {
         engine.stop()
     }
 
+    func testAudioFrameCountsRejectInvalidMetadata() {
+        XCTAssertEqual(MusicProcessTap.interleavedFrameCount(byteSize: 1_024, channelCount: 0), 0)
+        XCTAssertEqual(MusicProcessTap.interleavedFrameCount(byteSize: 1_024, channelCount: 2), 128)
+        XCTAssertEqual(MusicProcessTap.planarFrameCount(leftByteSize: 1_024, rightByteSize: 64), 16)
+        XCTAssertEqual(MusicProcessTap.planarFrameCount(leftByteSize: 64, rightByteSize: 1_024), 16)
+    }
+
     private func analyzeSine(frequency: Double) -> AudioEnergySnapshot {
         let samples = (0..<frameCount).map { index in
             Float(sin(2 * Double.pi * frequency * Double(index) / sampleRate))

@@ -117,13 +117,19 @@ public final class MusicProcessTap: @unchecked Sendable {
             let ring = OpaquePointer(clientData)
             let buffers = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: inputData))
             if buffers.count == 1, let data = buffers[0].mData {
-                let frames = Int(buffers[0].mDataByteSize) / MemoryLayout<Float>.stride / Int(buffers[0].mNumberChannels)
+                let frames = MusicProcessTap.interleavedFrameCount(
+                    byteSize: buffers[0].mDataByteSize,
+                    channelCount: buffers[0].mNumberChannels
+                )
                 let samples = data.assumingMemoryBound(to: Float.self)
                 _ = LARSPSCRingWriteInterleaved(ring, samples, frames, Int(buffers[0].mNumberChannels))
             } else if buffers.count >= 2,
                       let leftData = buffers[0].mData,
                       let rightData = buffers[1].mData {
-                let frames = Int(buffers[0].mDataByteSize) / MemoryLayout<Float>.stride
+                let frames = MusicProcessTap.planarFrameCount(
+                    leftByteSize: buffers[0].mDataByteSize,
+                    rightByteSize: buffers[1].mDataByteSize
+                )
                 _ = LARSPSCRingWritePlanarStereo(
                     ring,
                     leftData.assumingMemoryBound(to: Float.self),
@@ -139,6 +145,15 @@ public final class MusicProcessTap: @unchecked Sendable {
         ioProcID = newIOProcID
         status = AudioDeviceStart(aggregateID, newIOProcID)
         guard status == noErr else { stop(); throw map(status) }
+    }
+
+    static func interleavedFrameCount(byteSize: UInt32, channelCount: UInt32) -> Int {
+        guard channelCount > 0 else { return 0 }
+        return Int(byteSize) / MemoryLayout<Float>.stride / Int(channelCount)
+    }
+
+    static func planarFrameCount(leftByteSize: UInt32, rightByteSize: UInt32) -> Int {
+        Int(min(leftByteSize, rightByteSize)) / MemoryLayout<Float>.stride
     }
 
     private func stringProperty(_ object: AudioObjectID, selector: AudioObjectPropertySelector) throws -> String {

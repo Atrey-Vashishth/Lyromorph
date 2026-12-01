@@ -7,7 +7,7 @@ public struct LRCLIBProvider: LyricsProvider {
     private let session: URLSession
     private let baseURL: URL
 
-    public init(session: URLSession = .shared, baseURL: URL = URL(string: "https://lrclib.net")!) {
+    public init(session: URLSession = URLSession(configuration: .ephemeral), baseURL: URL = URL(string: "https://lrclib.net")!) {
         self.session = session
         self.baseURL = baseURL
     }

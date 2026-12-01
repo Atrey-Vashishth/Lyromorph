@@ -11,8 +11,11 @@ final class TrackCacheStoreTests: XCTestCase {
     }
 
     func testAtomicJSONRoundTripAndSchemaRejection() async throws {
-        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
-        let store = DiskTrackCacheStore(directory: directory)
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let directory = root.appending(path: "Lyromorph/Cache", directoryHint: .isDirectory)
+        let legacy = root.appending(path: "Lumina/Cache", directoryHint: .isDirectory)
+        let store = DiskTrackCacheStore(directory: directory, legacyDirectory: legacy)
         let data = CachedTrackData.lyricsFixture
         try await store.save(data, for: .lyricsFixture)
         let loaded = try await store.load(for: .lyricsFixture)
@@ -28,9 +31,11 @@ final class TrackCacheStoreTests: XCTestCase {
     }
 
     func testMissingCacheReturnsNilWithoutCreatingDirectory() async throws {
-        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let store = DiskTrackCacheStore(directory: directory)
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let directory = root.appending(path: "Lyromorph/Cache", directoryHint: .isDirectory)
+        let legacy = root.appending(path: "Lumina/Cache", directoryHint: .isDirectory)
+        let store = DiskTrackCacheStore(directory: directory, legacyDirectory: legacy)
 
         let loaded = try await store.load(for: .lyricsFixture)
 
@@ -39,13 +44,15 @@ final class TrackCacheStoreTests: XCTestCase {
     }
 
     func testDeletingCurrentCacheDoesNotRestoreDeletedData() async throws {
-        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let store = DiskTrackCacheStore(directory: directory)
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let directory = root.appending(path: "Lyromorph/Cache", directoryHint: .isDirectory)
+        let legacy = root.appending(path: "Lumina/Cache", directoryHint: .isDirectory)
+        let store = DiskTrackCacheStore(directory: directory, legacyDirectory: legacy)
         try await store.save(.lyricsFixture, for: .lyricsFixture)
 
         try FileManager.default.removeItem(at: directory)
-        let storeAfterReset = DiskTrackCacheStore(directory: directory)
+        let storeAfterReset = DiskTrackCacheStore(directory: directory, legacyDirectory: legacy)
         let restored = try await storeAfterReset.load(for: .lyricsFixture)
 
         XCTAssertNil(restored)
@@ -57,7 +64,7 @@ final class TrackCacheStoreTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         let legacy = root.appending(path: "Lumina/Cache", directoryHint: .isDirectory)
         let current = root.appending(path: "Lyromorph/Cache", directoryHint: .isDirectory)
-        let legacyStore = DiskTrackCacheStore(directory: legacy)
+        let legacyStore = DiskTrackCacheStore(directory: legacy, legacyDirectory: root.appending(path: "UnusedLegacy/Cache"))
         try await legacyStore.save(.lyricsFixture, for: .lyricsFixture)
 
         let currentStore = DiskTrackCacheStore(directory: current, legacyDirectory: legacy)
@@ -71,7 +78,7 @@ final class TrackCacheStoreTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         let legacy = root.appending(path: "Lumina/Cache", directoryHint: .isDirectory)
         let current = root.appending(path: "Lyromorph/Cache", directoryHint: .isDirectory)
-        let legacyStore = DiskTrackCacheStore(directory: legacy)
+        let legacyStore = DiskTrackCacheStore(directory: legacy, legacyDirectory: root.appending(path: "UnusedLegacy/Cache"))
         try await legacyStore.save(.lyricsFixture, for: .lyricsFixture)
 
         let migratingStore = DiskTrackCacheStore(directory: current, legacyDirectory: legacy)
@@ -85,9 +92,48 @@ final class TrackCacheStoreTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: current.path))
     }
 
+    func testInitializationRemovesStaleTemporaryFiles() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let current = root.appending(path: "Lyromorph/Cache", directoryHint: .isDirectory)
+        let legacy = root.appending(path: "Lumina/Cache", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: current, withIntermediateDirectories: true)
+        let temporary = current.appending(path: ".stale.tmp")
+        let json = current.appending(path: "keep.json")
+        let other = current.appending(path: "keep.txt")
+        try Data("stale".utf8).write(to: temporary)
+        try Data("json".utf8).write(to: json)
+        try Data("other".utf8).write(to: other)
+
+        _ = DiskTrackCacheStore(directory: current, legacyDirectory: legacy)
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: temporary.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: json.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: other.path))
+    }
+
+    func testClearRemovesJSONAndTemporaryFiles() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let current = root.appending(path: "Lyromorph/Cache", directoryHint: .isDirectory)
+        let legacy = root.appending(path: "Lumina/Cache", directoryHint: .isDirectory)
+        let store = DiskTrackCacheStore(directory: current, legacyDirectory: legacy)
+        try await store.save(.lyricsFixture, for: .lyricsFixture)
+        let temporary = current.appending(path: ".interrupted.tmp")
+        try Data("partial".utf8).write(to: temporary)
+
+        try await store.clear()
+
+        let files = try FileManager.default.contentsOfDirectory(at: current, includingPropertiesForKeys: nil)
+        XCTAssertTrue(files.isEmpty)
+    }
+
     func testMemoryLRUEvictsAfter25Tracks() async throws {
-        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
-        let store = DiskTrackCacheStore(directory: directory)
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let directory = root.appending(path: "Lyromorph/Cache", directoryHint: .isDirectory)
+        let legacy = root.appending(path: "Lumina/Cache", directoryHint: .isDirectory)
+        let store = DiskTrackCacheStore(directory: directory, legacyDirectory: legacy)
         for index in 0..<26 {
             var track = TrackMetadata.lyricsFixture
             track.persistentID = "\(index)"
