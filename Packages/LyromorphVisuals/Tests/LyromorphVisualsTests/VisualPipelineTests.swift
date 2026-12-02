@@ -47,6 +47,42 @@ final class VisualPipelineTests: XCTestCase {
         )
     }
 
+    func testPlaybackTimeFormattingHandlesEdges() {
+        XCTAssertEqual(formatPlaybackTime(0), "0:00")
+        XCTAssertEqual(formatPlaybackTime(9), "0:09")
+        XCTAssertEqual(formatPlaybackTime(65), "1:05")
+        XCTAssertEqual(formatPlaybackTime(3_600), "60:00")
+        XCTAssertEqual(formatPlaybackTime(-10), "0:00")
+        XCTAssertEqual(formatPlaybackTime(.infinity), "0:00")
+        XCTAssertEqual(formatPlaybackTime(.nan), "0:00")
+    }
+
+    func testScrubbingSeeksOnlyAfterEditingEnds() {
+        var scrubbing = PlaybackScrubbing()
+        XCTAssertNil(scrubbing.finish())
+        scrubbing.update(42.5)
+        XCTAssertEqual(scrubbing.finish(), 42.5)
+        XCTAssertNil(scrubbing.finish())
+    }
+
+    func testCompleteScrubbingSeeksOnceAndResetClearsPosition() {
+        var scrubbing = PlaybackScrubbing()
+        scrubbing.update(12)
+        var seeks: [TimeInterval] = []
+        completeScrubbing(&scrubbing) { seeks.append($0) }
+        XCTAssertEqual(seeks, [12])
+        completeScrubbing(&scrubbing) { seeks.append($0) }
+        XCTAssertEqual(seeks.count, 1)
+        scrubbing.update(33)
+        scrubbing.reset()
+        XCTAssertNil(scrubbing.position)
+    }
+
+    func testPlaybackTimeFormattingRejectsOutOfRangeFiniteValues() {
+        XCTAssertEqual(formatPlaybackTime(.greatestFiniteMagnitude), "0:00")
+        XCTAssertEqual(formatPlaybackTime(-.greatestFiniteMagnitude), "0:00")
+    }
+
     func testShaderUniformLayoutIsStable() {
         XCTAssertEqual(MemoryLayout<EdgeGlowUniforms>.stride, 112)
         var uniforms = EdgeGlowUniforms()

@@ -39,12 +39,17 @@ final class PipelineObserverTests: XCTestCase {
         legacy.removePersistentDomain(forName: "LuminaPipelineObserverTests")
         let music = MusicPlaybackCoordinator(scripting: ObserverMockMusicScripting(track: track))
         let model = AppModel(defaults: defaults, legacyDefaults: legacy, musicCoordinator: music, cacheDirectory: directory, legacyCacheDirectory: legacyDirectory)
+        defer { model.controlWindow.window?.close() }
 
         _ = NSApplication.shared
         await model.start()
-        try await Task.sleep(for: .milliseconds(300))
+        let deadline = ContinuousClock.now + .seconds(2)
+        while model.frameState.lyrics == nil && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
 
         XCTAssertEqual(model.frameState.lyrics, expectedLyrics)
+        await music.stop()
     }
 }
 

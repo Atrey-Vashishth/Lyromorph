@@ -15,6 +15,7 @@ public struct EdgeGlowSettingsPopover: View {
                 Spacer()
                 Toggle("Enabled", isOn: $config.isEnabled)
                     .labelsHidden()
+                    .accessibilityLabel("Enable edge glow")
             }
             LabeledSlider(title: "Thickness", value: $config.thickness, range: 0...1)
             LabeledSlider(title: "Intensity", value: $config.intensity, range: 0...1.5)
@@ -30,6 +31,7 @@ public struct EdgeGlowSettingsPopover: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
+                .accessibilityLabel("Animation style")
             }
 
             Toggle("Use album artwork colors", isOn: Binding(
@@ -41,6 +43,7 @@ public struct EdgeGlowSettingsPopover: View {
                     ForEach(Array(colors.prefix(3).enumerated()), id: \.offset) { index, color in
                         ColorPicker("Color \(index + 1)", selection: binding(for: index, colors: colors), supportsOpacity: false)
                             .labelsHidden()
+                            .accessibilityLabel("Color \(index + 1)")
                     }
                     Button("Reset") { config.colorMode = .customGradient(Self.defaultGradient) }
                         .font(.system(size: 12))
@@ -97,7 +100,10 @@ private struct LabeledSlider: View {
                 Text(value, format: .number.precision(.fractionLength(2)))
                     .font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
             }
-            Slider(value: $value, in: range).labelsHidden()
+            Slider(value: $value, in: range)
+                .labelsHidden()
+                .accessibilityLabel(title)
+                .accessibilityValue(Text(value, format: .number.precision(.fractionLength(2))))
         }
     }
 }

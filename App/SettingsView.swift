@@ -55,7 +55,7 @@ struct SettingsView: View {
                 get: { model.settings.showDockIcon },
                 set: { model.settings.showDockIcon = $0 }
             ))
-            Button("Run Permission Setup") { model.showingOnboarding = true }
+            Button("Run Permission Setup") { model.presentOnboarding() }
         }
         .formStyle(.grouped)
     }

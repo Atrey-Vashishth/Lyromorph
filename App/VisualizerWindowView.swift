@@ -28,7 +28,7 @@ struct VisualizerWindowView: View {
                 motionPaused: model.settings.ambientMotionPaused,
                 onThemeSelected: { theme in Task { @MainActor in model.settings.selectedTheme = theme } },
                 onToggleClock: { Task { @MainActor in model.settings.showsClock.toggle() } },
-                onGlowSettings: { Task { @MainActor in model.showingGlowSettings = true } },
+                onGlowSettings: { Task { @MainActor in model.presentGlowSettings() } },
                 onToggleMotion: { Task { @MainActor in model.settings.ambientMotionPaused.toggle() } }
             )
             }
@@ -36,14 +36,5 @@ struct VisualizerWindowView: View {
         .background(.black)
         .onAppear { model.systemReduceMotion = reduceMotion }
         .onChange(of: reduceMotion) { _, newValue in model.systemReduceMotion = newValue }
-        .popover(isPresented: Binding(
-            get: { model.showingGlowSettings },
-            set: { model.showingGlowSettings = $0 }
-        )) {
-            EdgeGlowSettingsPopover(config: Binding(
-                get: { model.settings.edgeGlow },
-                set: { model.settings.edgeGlow = $0 }
-            ))
-        }
     }
 }

@@ -21,6 +21,7 @@ final class AppModel {
     @ObservationIgnored private let defaults: UserDefaults
 
     @ObservationIgnored private(set) lazy var displays = DisplayOrchestrator(model: self)
+    @ObservationIgnored private(set) lazy var controlWindow = ControlWindowController(model: self)
     @ObservationIgnored private(set) lazy var idleScreensaver = IdleScreensaverManager(model: self)
     @ObservationIgnored private(set) lazy var globalShortcut = GlobalShortcutController()
 
@@ -55,7 +56,7 @@ final class AppModel {
     var showingOnboarding = false
     var showingGlowSettings = false
 
-    @ObservationIgnored private var hasStarted = false
+    @ObservationIgnored private(set) var hasStarted = false
     @ObservationIgnored private var frameTask: Task<Void, Never>?
     @ObservationIgnored private var playbackTask: Task<Void, Never>?
     @ObservationIgnored private var audioTask: Task<Void, Never>?
@@ -102,6 +103,7 @@ final class AppModel {
         guard !hasStarted else { return }
         hasStarted = true
         NSApp.setActivationPolicy(settings.showDockIcon ? .regular : .accessory)
+        controlWindow.show()
         automationPermission = await musicCoordinator.automationPermission()
         await musicCoordinator.start()
         observePlayback()
@@ -226,6 +228,20 @@ final class AppModel {
             audioPermission = audioEngine.capturePermission
             audioEngine.setVisible(isVisible)
         }
+    }
+
+    func presentControlWindow() {
+        controlWindow.show()
+    }
+
+    func presentOnboarding() {
+        showingOnboarding = true
+        presentControlWindow()
+    }
+
+    func presentGlowSettings() {
+        showingGlowSettings = true
+        presentControlWindow()
     }
 
     func completeOnboarding() {

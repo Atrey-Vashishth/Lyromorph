@@ -73,6 +73,7 @@ final class AppSettingsTests: XCTestCase {
         let directory = root.appending(path: "Lyromorph/Cache", directoryHint: .isDirectory)
         let legacyDirectory = root.appending(path: "Lumina/Cache", directoryHint: .isDirectory)
         let model = AppModel(defaults: defaults, legacyDefaults: legacy, musicCoordinator: coordinator, cacheDirectory: directory, legacyCacheDirectory: legacyDirectory)
+        defer { model.controlWindow.window?.close() }
 
         _ = NSApplication.shared
         await model.start()
@@ -161,39 +162,4 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertTrue(settings.showDockIcon)
         XCTAssertNotNil(defaults.data(forKey: "AppSettings.v1"))
     }
-}
-
-private actor PermissionScripting: MusicScripting {
-    private(set) var currentTrackCalls = 0
-    private(set) var positionCalls = 0
-    private var status: PermissionStatus = .notDetermined
-    private var transportError: Error?
-
-    func setTransportError(_ error: Error?) { transportError = error }
-
-    func playerPosition() async throws -> TimeInterval {
-        positionCalls += 1
-        return 0
-    }
-    func playerState() async throws -> PlaybackState { .playing }
-    func currentTrack() async throws -> TrackMetadata? {
-        currentTrackCalls += 1
-        return nil
-    }
-    func artworkData() async throws -> Data? { nil }
-    func permissionStatus() async -> PermissionStatus { status }
-    func requestPermission() async -> PermissionStatus {
-        status = .granted
-        return status
-    }
-    func playPause() async throws {
-        if let transportError { throw transportError }
-    }
-    func nextTrack() async throws {
-        if let transportError { throw transportError }
-    }
-    func previousTrack() async throws {
-        if let transportError { throw transportError }
-    }
-    func seek(to seconds: TimeInterval) async throws {}
 }

@@ -18,3 +18,33 @@ public struct TransportActions: Sendable {
         self.seek = seek
     }
 }
+
+public func formatPlaybackTime(_ value: TimeInterval) -> String {
+    guard value.isFinite, let converted = Int(exactly: value.rounded(.down)) else { return "0:00" }
+    let seconds = max(0, converted)
+    return String(format: "%d:%02d", seconds / 60, seconds % 60)
+}
+
+public struct PlaybackScrubbing: Sendable {
+    public private(set) var position: TimeInterval?
+    public init() {}
+
+    public mutating func update(_ position: TimeInterval) {
+        self.position = position
+    }
+
+    public mutating func finish() -> TimeInterval? {
+        defer { position = nil }
+        return position
+    }
+
+    public mutating func reset() {
+        position = nil
+    }
+}
+
+public func completeScrubbing(_ scrubbing: inout PlaybackScrubbing, using seek: (TimeInterval) -> Void) {
+    if let position = scrubbing.finish() {
+        seek(position)
+    }
+}

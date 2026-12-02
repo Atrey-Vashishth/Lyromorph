@@ -25,15 +25,11 @@ final class DisplayOrchestratorTests: XCTestCase {
         model.showDedicated(.single)
         try await Task.sleep(for: .milliseconds(500))
 
-        let windows = try XCTUnwrap(CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]])
-        let processID = getpid()
-        let largeWindows = windows.filter { window in
-            guard let owner = window["kCGWindowOwnerPID"] as? Int, owner == processID,
-                  let bounds = window["kCGWindowBounds"] as? [String: CGFloat],
-                  let width = bounds["Width"], let height = bounds["Height"] else { return false }
-            return width > 100 && height > 100
+        let expectedFrame = NSScreen.main?.frame ?? NSScreen.screens[0].frame
+        let dedicatedWindow = NSApp.windows.first { window in
+            window.isVisible && window.styleMask == [.borderless] && window.level == .floating && window.frame == expectedFrame
         }
-        XCTAssertFalse(largeWindows.isEmpty, "Launch Dedicated Display must create an onscreen full-screen window")
+        XCTAssertNotNil(dedicatedWindow, "Launch Dedicated Display must create the borderless floating screen-sized window")
     }
 
     func testDedicatedDisplayCanBecomeKeyForInteractiveControls() async throws {

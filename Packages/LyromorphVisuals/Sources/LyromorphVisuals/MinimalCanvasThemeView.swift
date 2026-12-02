@@ -18,7 +18,7 @@ public struct MinimalCanvasThemeView: VisualizerTheme {
 
     @State private var controlsVisible = true
     @State private var lastInteraction = Date()
-    @State private var scrubbing: TimeInterval?
+    @State private var scrubbing = PlaybackScrubbing()
     @FocusState private var focusedControl: HUDControl?
 
     public init(
@@ -97,7 +97,7 @@ public struct MinimalCanvasThemeView: VisualizerTheme {
                 try? await Task.sleep(for: .milliseconds(500))
                 if HUDAutoHidePolicy.shouldHide(
                     idleTime: Date().timeIntervalSince(lastInteraction),
-                    isScrubbing: scrubbing != nil,
+                    isScrubbing: scrubbing.position != nil,
                     hasFocusedControl: focusedControl != nil
                 ) {
                     controlsVisible = false
@@ -106,6 +106,7 @@ public struct MinimalCanvasThemeView: VisualizerTheme {
             }
         }
         .onDisappear { NSCursor.unhide() }
+        .onChange(of: state.playback.track?.persistentID) { _, _ in scrubbing.reset() }
     }
 
     @ViewBuilder private var artwork: some View {
@@ -155,22 +156,21 @@ public struct MinimalCanvasThemeView: VisualizerTheme {
             .foregroundStyle(.white)
 
             HStack(spacing: 10) {
-                Text(format(scrubbing ?? state.playback.position))
+                Text(formatPlaybackTime(scrubbing.position ?? state.playback.position))
                 Slider(
                     value: Binding(
-                        get: { scrubbing ?? state.playback.position },
-                        set: { scrubbing = $0; revealControls() }
+                        get: { scrubbing.position ?? state.playback.position },
+                        set: { scrubbing.update($0); revealControls() }
                     ),
                     in: 0...max(1, state.playback.duration),
                     onEditingChanged: { editing in
-                        if !editing, let scrubbing { transport.seek(scrubbing) }
-                        if !editing { self.scrubbing = nil }
+                        if !editing { completeScrubbing(&scrubbing, using: transport.seek) }
                     }
                 )
                 .accessibilityLabel("Playback position")
-                .accessibilityValue("\(format(scrubbing ?? state.playback.position)) of \(format(state.playback.duration))")
+                .accessibilityValue("\(formatPlaybackTime(scrubbing.position ?? state.playback.position)) of \(formatPlaybackTime(state.playback.duration))")
                 .focused($focusedControl, equals: .scrubber)
-                Text(format(state.playback.duration))
+                Text(formatPlaybackTime(state.playback.duration))
             }
             .font(.system(size: 11, design: .monospaced))
             .foregroundStyle(.white.opacity(0.65))
@@ -222,10 +222,6 @@ public struct MinimalCanvasThemeView: VisualizerTheme {
         NSCursor.unhide()
     }
 
-    private func format(_ value: TimeInterval) -> String {
-        let seconds = max(0, Int(value))
-        return String(format: "%d:%02d", seconds / 60, seconds % 60)
-    }
 }
 
 private enum HUDControl: Hashable {
@@ -235,7 +231,7 @@ private enum HUDControl: Hashable {
 private struct LyromorphTransportButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .frame(width: 36, height: 36)
+            .frame(width: 44, height: 44)
             .background(.white.opacity(configuration.isPressed ? 0.18 : 0.06), in: Circle())
             .opacity(configuration.isPressed ? 0.65 : 1)
     }
