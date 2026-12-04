@@ -10,6 +10,23 @@ Scripts/verify-release.sh
 
 This runs all package tests, root integration tests, Release build, DMG creation, a mocked notarization command-flow regression test, plist validation, codesign verification, icon/resource checks, hardened-runtime checks, and DMG checksum validation.
 
+Verify the generated Xcode project separately with `xcodegen` on `PATH` or at `.tools/bin/xcodegen`:
+
+```bash
+Scripts/verify-xcode-project.sh
+DEVELOPMENT_TEAM=YOUR_TEAM_ID Scripts/verify-xcode-project.sh
+```
+
+Without `DEVELOPMENT_TEAM`, the generated-project build disables code signing. Supply your team ID only through the environment or Xcode's ignored local project state; do not add it to `project.yml`.
+
+## Acceptance Evidence
+
+- **112 deterministic tests executed**; five opt-in tests are discovered and skipped by default.
+- Latest opt-in run: live LRCLIB and ambient fallback **PASSED**; Music Automation permission and second-display checks **SKIPPED** for unavailable prerequisites. Keyboard traversal **SKIPPED** because the test host could not activate a key control window.
+- **UNVERIFIED:** VoiceOver, physical multi-display behavior, MapKit rendering, live Apple TTML/LLM providers, long-run idle CPU/RSS, real Developer ID notarization, and clean-account Gatekeeper acceptance.
+
+Never report an environmental skip as a pass.
+
 ## Developer ID Signing
 
 Set the identity to a valid **Developer ID Application** certificate. Use the exact identity string shown by `security find-identity -v`.
@@ -43,12 +60,13 @@ On a clean macOS 15+ Apple Silicon user account:
 2. Confirm Gatekeeper opens Lyromorph without bypass steps.
 3. Complete Automation permission and verify current-track metadata/transport.
 4. Deny System Audio Recording and verify ambient fallback; re-enable it and verify FFT reactivity.
-5. Exercise all four themes, fast vocals, long lines, and instrumental gaps.
-6. Test single, mirrored, and split displays, including monitor reconnect.
-7. Verify idle activation, paused clock-only mode, 12-point dismissal, and display-sleep assertion release.
-8. Skip rapidly across tracks and confirm no stale lyrics or retained MapKit cards.
-9. Hide all windows and verify audio/Metal work stops and idle CPU remains low.
-10. Quit and relaunch to confirm settings and cache restore correctly.
+5. Navigate every control with Tab and VoiceOver; verify labels, values, transport actions, sheets, and popovers.
+6. Exercise all four themes, fast vocals, long lines, and instrumental gaps.
+7. Test single, mirrored, and split displays, including monitor reconnect.
+8. Verify idle activation, paused clock-only mode, 12-point dismissal, and display-sleep assertion release.
+9. Skip rapidly across tracks and confirm no stale lyrics or retained MapKit cards.
+10. Hide all windows and verify audio/Metal work stops and idle CPU remains low.
+11. Quit and relaunch to confirm settings and cache restore correctly.
 
 Record any unverified hardware-specific result in the release notes instead of claiming it passed.
 

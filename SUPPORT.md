@@ -51,6 +51,27 @@ System Audio Recording permission may be denied or Music.app may not be outputti
 
 Missing settings and onboarding state in `com.lyromorph.music` fall back to `com.lumina.music` without deleting the old suite. Keychain reads prefer `com.lyromorph.music.secrets`, fall back to `com.lumina.music.secrets`, and clear both services when credentials are removed. The legacy lyrics cache is copied once; later cache resets do not restore it.
 
+## Opt-In Integration Checks
+
+Run deterministic tests with `swift test` and the full gate with `Scripts/verify-release.sh`.
+
+Optional real-device checks use the same environment variable to avoid accidental service or permission prompts:
+
+```bash
+LYROMORPH_INTERACTIVE=1 swift test --filter InteractiveAccessibilityTests
+LYROMORPH_INTERACTIVE=1 swift test --filter InteractiveAcceptanceTests
+```
+
+Keyboard traversal is skipped when the host cannot activate a key window. Music playback is skipped when Automation permission is missing, Music is not running, or Music has no current track; a stopped player with a current track is valid. Mirrored-display checks are skipped on single-screen hosts. LRCLIB and ambient-audio checks return explicit results when available. Skips are not passes. VoiceOver and physical-display behavior still require manual acceptance.
+
+Optional idle profiling samples the newest running Lyromorph PID six times at five-second intervals:
+
+```bash
+Scripts/profile-idle.sh
+```
+
+The script prints only PID, RSS, CPU percentage, and elapsed time. It does not kill the app or collect personal data. A non-zero exit means Lyromorph is not running.
+
 ## Roll Back
 
 Install the previous known-good DMG and quit the newer app before replacing it. Your cache and preferences may remain. If a new release breaks playback, clear the track cache before reporting the issue.

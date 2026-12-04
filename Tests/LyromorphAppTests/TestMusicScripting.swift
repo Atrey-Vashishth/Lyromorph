@@ -5,6 +5,8 @@ import LyromorphMusicBridge
 actor PermissionScripting: MusicScripting {
     private(set) var currentTrackCalls = 0
     private(set) var positionCalls = 0
+    private(set) var seekCalls = 0
+    private(set) var lastSeek: TimeInterval?
     private var status: PermissionStatus = .notDetermined
     private var transportError: Error?
     private var permissionDelay: Duration?
@@ -48,5 +50,8 @@ actor PermissionScripting: MusicScripting {
         if let transportError { throw transportError }
     }
 
-    func seek(to seconds: TimeInterval) async throws {}
+    func seek(to seconds: TimeInterval) async throws {
+        seekCalls += 1
+        lastSeek = seconds
+    }
 }

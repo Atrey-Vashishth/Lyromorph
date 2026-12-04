@@ -23,6 +23,17 @@ final class IdleScreensaverManager {
         installInputMonitors()
     }
 
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+        for monitor in globalMonitors { NSEvent.removeMonitor(monitor) }
+        globalMonitors.removeAll()
+        if let localMonitor { NSEvent.removeMonitor(localMonitor) }
+        localMonitor = nil
+        mouseOrigin = nil
+        releaseSleepAssertion()
+    }
+
     func resetMouseOrigin() {
         mouseOrigin = NSEvent.mouseLocation
     }

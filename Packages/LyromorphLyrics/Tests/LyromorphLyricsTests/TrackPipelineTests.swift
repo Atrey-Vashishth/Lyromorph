@@ -97,6 +97,44 @@ final class TrackPipelineTests: XCTestCase {
         await pipeline.stop()
     }
 
+    func testRapidTrackChangesOnlyLatestLyricsComplete() async throws {
+        let provider = OutOfOrderLyricsProvider()
+        let pipeline = TrackPipeline(
+            lyricsCoordinator: LyricsCoordinator(providers: [provider]),
+            enrichmentProviders: [LocalRuleEnrichmentProvider()],
+            cache: MemoryTrackCache()
+        )
+        for index in 0..<20 {
+            var track = TrackMetadata.lyricsFixture
+            track.persistentID = "TRACK-\(index)"
+            await pipeline.start(for: track)
+            if index == 0 {
+                let startDeadline = ContinuousClock.now + .seconds(1)
+                while await provider.startedIDs.isEmpty && ContinuousClock.now < startDeadline {
+                    try? await Task.sleep(for: .milliseconds(1))
+                }
+                let initialStartedIDs = await provider.startedIDs
+                XCTAssertEqual(initialStartedIDs, ["TRACK-0"])
+            }
+        }
+
+        let reader = PipelineEventReader(stream: pipeline.events)
+        do {
+            _ = try await withPipelineTimeout(.seconds(1)) { () async throws -> Bool? in
+                await reader.collect()
+                return true
+            }
+        } catch is PipelineTimeoutError {
+            // The bounded collection window is expected to expire after all delayed providers settle.
+        }
+
+        let providerCompletionCount = await provider.completedIDs.count
+        XCTAssertEqual(providerCompletionCount, 20)
+        XCTAssertEqual(reader.readyIDs, ["TRACK-19"])
+        XCTAssertEqual(reader.completedIDs, ["TRACK-19"])
+        await pipeline.stop()
+    }
+
     func testTrackChangeCancellationSuppressesStaleEvents() async throws {
         let provider = SlowLyricsProvider()
         let pipeline = TrackPipeline(
@@ -167,6 +205,62 @@ actor SlowLyricsProvider: LyricsProvider {
     func lyrics(for track: TrackMetadata) async throws -> TimedTrackLyrics? {
         try? await Task.sleep(for: .milliseconds(150))
         return .lyricsFixture
+    }
+}
+
+actor OutOfOrderLyricsProvider: LyricsProvider {
+    let id = "out-of-order"
+    let priority = 100
+    private(set) var startedIDs: [String] = []
+    private(set) var completedIDs: [String] = []
+
+    func lyrics(for track: TrackMetadata) async throws -> TimedTrackLyrics? {
+        let trackID = track.persistentID
+        startedIDs.append(trackID)
+        let delay: Duration = trackID == "TRACK-0" ? .milliseconds(400) : trackID == "TRACK-19" ? .milliseconds(50) : .milliseconds(200)
+        await withCheckedContinuation { continuation in
+            Task {
+                try? await Task.sleep(for: delay)
+                continuation.resume()
+            }
+        }
+        completedIDs.append(trackID)
+        return .lyricsFixture
+    }
+}
+
+private final class PipelineEventReader: @unchecked Sendable {
+    private var iterator: AsyncStream<TrackPipelineEvent>.Iterator
+    private(set) var readyIDs: [String] = []
+    private(set) var completedIDs: [String] = []
+
+    init(stream: AsyncStream<TrackPipelineEvent>) { iterator = stream.makeAsyncIterator() }
+
+    func collect() async {
+        while let event = await iterator.next() {
+            switch event {
+            case let .lyricsReady(trackID, _): readyIDs.append(trackID)
+            case let .completed(trackID, _): completedIDs.append(trackID)
+            case .failed: break
+            }
+        }
+    }
+}
+
+private struct PipelineTimeoutError: Error {}
+
+private func withPipelineTimeout<T: Sendable>(
+    _ duration: Duration,
+    operation: @escaping @Sendable () async throws -> T?
+) async throws -> T? {
+    try await withThrowingTaskGroup(of: T?.self) { group in
+        group.addTask { try await operation() }
+        group.addTask {
+            try await Task.sleep(for: duration)
+            throw PipelineTimeoutError()
+        }
+        defer { group.cancelAll() }
+        return try await group.next() ?? nil
     }
 }
 

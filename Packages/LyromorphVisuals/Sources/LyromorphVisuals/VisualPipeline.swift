@@ -36,6 +36,11 @@ public struct MapMountBudget: Sendable {
     public static let maximumLiveMaps = 2
     public private(set) var visibleIDs: [String] = []
     public init() {}
+    public static func liveMapIDs(for ids: [String]) -> Set<String> {
+        var budget = Self()
+        for id in ids { budget.mount(id) }
+        return Set(budget.visibleIDs)
+    }
     public mutating func mount(_ id: String) {
         visibleIDs.removeAll { $0 == id }
         visibleIDs.append(id)
