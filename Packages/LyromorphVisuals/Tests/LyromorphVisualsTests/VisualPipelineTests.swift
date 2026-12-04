@@ -28,6 +28,20 @@ final class VisualPipelineTests: XCTestCase {
         XCTAssertEqual(MapMountBudget.maximumLiveMaps, 2)
     }
 
+    func testMapMountBudgetStaysBoundedUnderStress() {
+        let selected = MapMountBudget.liveMapIDs(for: (0..<1_000).map(String.init))
+        XCTAssertEqual(selected, Set(["998", "999"]))
+    }
+
+    func testRenderInvalidationSkipsRepeatedIdenticalInputs() {
+        var invalidation = RenderInvalidation<String>()
+        var invalidationCount = 0
+        for _ in 0..<10_000 {
+            if invalidation.needsDisplay(for: "same") { invalidationCount += 1 }
+        }
+        XCTAssertEqual(invalidationCount, 1)
+    }
+
     func testStaticRenderInvalidationSkipsIdenticalInputs() {
         var invalidation = RenderInvalidation<String>()
         XCTAssertTrue(invalidation.needsDisplay(for: "palette-a"))

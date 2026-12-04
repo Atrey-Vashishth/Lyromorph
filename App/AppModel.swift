@@ -118,6 +118,22 @@ final class AppModel {
         setVisible(false)
     }
 
+    func stop() async {
+        guard hasStarted else { return }
+        hasStarted = false
+        setVisible(false)
+        playbackTask?.cancel()
+        playbackTask = nil
+        audioTask?.cancel()
+        audioTask = nil
+        pipelineTask?.cancel()
+        pipelineTask = nil
+        idleScreensaver.stop()
+        globalShortcut.unregister()
+        await pipeline.stop()
+        await musicCoordinator.stop()
+    }
+
     func frameState(for size: CGSize) -> VisualizerFrameState {
         var state = frameState
         state.viewport = ViewportSize(width: size.width, height: size.height)
