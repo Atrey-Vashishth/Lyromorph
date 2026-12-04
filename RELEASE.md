@@ -21,7 +21,7 @@ Without `DEVELOPMENT_TEAM`, the generated-project build disables code signing. S
 
 ## Acceptance Evidence
 
-- **112 deterministic tests executed**; five opt-in tests are discovered and skipped by default.
+- **113 deterministic tests executed**; five opt-in tests are discovered and skipped by default.
 - Latest opt-in run: live LRCLIB and ambient fallback **PASSED**; Music Automation permission and second-display checks **SKIPPED** for unavailable prerequisites. Keyboard traversal **SKIPPED** because the test host could not activate a key control window.
 - **UNVERIFIED:** VoiceOver, physical multi-display behavior, MapKit rendering, live Apple TTML/LLM providers, long-run idle CPU/RSS, real Developer ID notarization, and clean-account Gatekeeper acceptance.
 

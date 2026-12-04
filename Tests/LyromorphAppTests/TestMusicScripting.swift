@@ -53,5 +53,6 @@ actor PermissionScripting: MusicScripting {
     func seek(to seconds: TimeInterval) async throws {
         seekCalls += 1
         lastSeek = seconds
+        if let transportError { throw transportError }
     }
 }
