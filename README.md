@@ -6,7 +6,7 @@ Lyromorph is a native macOS companion for **Apple Music**. It turns Music.app pl
 
 Lyromorph was generated with AI coding tools under human maintainer direction. Architecture, licensing, and release decisions were reviewed iteratively by the maintainer and independent AI code/security reviewers. This is not a claim of comprehensive human code review.
 
-Automated verification covers **103 XCTest tests**, fresh-clone Release packaging, and GitHub CI on Swift 6.1.2/Xcode 16.4. Human interactive testing of Music.app permissions, physical multi-display layouts, MapKit rendering, live Apple TTML/LLM providers, and Developer ID notarization has not been documented. Treat those paths as unverified.
+Automated verification executes **113 deterministic XCTest tests**; five opt-in tests are discovered and skipped by default. Release packaging also runs in a fresh clone. Repository CI uses Swift 6.1.2/Xcode 16.4. The latest opt-in run passed live LRCLIB and ambient fallback checks. Keyboard activation, Music Automation permission, and a second display were unavailable, so those checks skipped rather than passed. VoiceOver, physical multi-display layouts, MapKit rendering, live Apple TTML/LLM providers, long-run profiling, and Developer ID notarization remain **UNVERIFIED**.
 
 ## Requirements
 
@@ -72,6 +72,24 @@ Run every check:
 ```bash
 Scripts/verify-release.sh
 ```
+
+Optional real-device acceptance checks:
+
+```bash
+LYROMORPH_INTERACTIVE=1 swift test --filter InteractiveAccessibilityTests
+LYROMORPH_INTERACTIVE=1 swift test --filter InteractiveAcceptanceTests
+```
+
+Music automation and multi-monitor checks are skipped with an explicit reason when the host cannot perform them. They are never treated as passes.
+
+Verify the generated Xcode project with `xcodegen` on `PATH` or at `.tools/bin/xcodegen`:
+
+```bash
+Scripts/verify-xcode-project.sh
+DEVELOPMENT_TEAM=YOUR_TEAM_ID Scripts/verify-xcode-project.sh
+```
+
+The first command builds with code signing disabled. The second uses your local Apple developer team. Keep team IDs in the environment or Xcode's ignored local project state, never in shared `project.yml`. Generated projects and local tools stay under ignored `.tools/`.
 
 The real-time audio IOProc must not allocate, lock, call actors, or log. Preserve permission fallbacks, reduced-motion behavior, and module boundaries.
 

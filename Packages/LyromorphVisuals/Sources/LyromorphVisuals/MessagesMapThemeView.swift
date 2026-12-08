@@ -15,7 +15,7 @@ public struct MessagesMapThemeView: VisualizerTheme {
             if let lyrics = state.lyrics, !lyrics.lines.isEmpty {
                 let position = state.playback.position
                 let visible = lyrics.lines.indices.filter { lyrics.lines[$0].start <= position + 0.02 }.suffix(6)
-                let liveMaps = Set(visible.compactMap { landmarkCue(for: $0, lyrics: lyrics) != nil ? "\($0)" : nil }.suffix(2))
+                let liveMaps = MapMountBudget.liveMapIDs(for: visible.compactMap { landmarkCue(for: $0, lyrics: lyrics) != nil ? "\($0)" : nil })
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(spacing: 12) {
