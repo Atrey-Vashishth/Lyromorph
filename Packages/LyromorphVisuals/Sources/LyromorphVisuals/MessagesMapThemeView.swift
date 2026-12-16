@@ -1,4 +1,3 @@
-import MapKit
 import SwiftUI
 import LyromorphCore
 
@@ -33,7 +32,7 @@ public struct MessagesMapThemeView: VisualizerTheme {
                                         )
                                     if let landmark = landmarkCue(for: lineIndex, lyrics: lyrics) {
                                         if liveMaps.contains("\(lineIndex)") {
-                                            LandmarkMapCard(landmark: landmark, allowsMotion: state.allowsAmbientMotion)
+                                            LandmarkSceneCard(landmark: landmark, allowsMotion: state.allowsAmbientMotion)
                                         } else {
                                             LandmarkPlaceholder(landmark: landmark)
                                         }
@@ -64,7 +63,7 @@ public struct MessagesMapThemeView: VisualizerTheme {
             } else if state.lyrics?.quality == .instrumental,
                       let landmark = state.enrichment?.cues.compactMap(\.landmark).first {
                 VStack(spacing: 24) {
-                    LandmarkMapCard(landmark: landmark, allowsMotion: state.allowsAmbientMotion)
+                    LandmarkSceneCard(landmark: landmark, allowsMotion: state.allowsAmbientMotion)
                         .frame(maxWidth: 560)
                     VisualEmptyState(quality: .instrumental, palette: state.palette)
                 }
@@ -86,52 +85,6 @@ public struct MessagesMapThemeView: VisualizerTheme {
         guard let next = LyricsTimeline.upcomingLine(in: lyrics, at: state.playback.position) else { return false }
         let delta = lyrics.lines[next].start - state.playback.position
         return delta > 0 && delta <= 1.6
-    }
-}
-
-private struct LandmarkMapCard: View {
-    let landmark: LandmarkCue
-    let allowsMotion: Bool
-    @State private var cameraPosition: MapCameraPosition
-
-    init(landmark: LandmarkCue, allowsMotion: Bool) {
-        self.landmark = landmark
-        self.allowsMotion = allowsMotion
-        _cameraPosition = State(initialValue: .camera(Self.camera(landmark, heading: landmark.heading)))
-    }
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !allowsMotion)) { context in
-            Map(position: $cameraPosition) {
-                Marker(landmark.name, coordinate: CLLocationCoordinate2D(latitude: landmark.coordinate.latitude, longitude: landmark.coordinate.longitude))
-            }
-            .mapStyle(.imagery(elevation: .realistic))
-            .frame(height: 220)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(alignment: .bottomLeading) {
-                Text(landmark.name)
-                    .font(.system(size: 14, weight: .semibold))
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(.regularMaterial, in: Capsule())
-                    .padding(12)
-            }
-            .onChange(of: context.date) { _, date in
-                guard allowsMotion else { return }
-                let drift = sin(date.timeIntervalSinceReferenceDate / 12) * 8
-                cameraPosition = .camera(Self.camera(landmark, heading: landmark.heading + drift))
-            }
-        }
-        .frame(height: 220)
-    }
-
-    private static func camera(_ landmark: LandmarkCue, heading: Double) -> MapCamera {
-        MapCamera(
-            centerCoordinate: CLLocationCoordinate2D(latitude: landmark.coordinate.latitude, longitude: landmark.coordinate.longitude),
-            distance: landmark.altitude,
-            heading: heading,
-            pitch: landmark.pitch
-        )
     }
 }
 

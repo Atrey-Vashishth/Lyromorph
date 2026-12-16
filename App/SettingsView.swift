@@ -39,8 +39,12 @@ struct SettingsView: View {
                 get: { model.settings.selectedTheme },
                 set: { model.settings.selectedTheme = $0 }
             )) {
-                ForEach(VisualizerThemeKind.allCases, id: \.self) { theme in
-                    Text(theme.displayName).tag(theme)
+                ForEach(PresentationCatalog.availableSections, id: \.id) { section in
+                    Section(section.title) {
+                        ForEach(section.themes, id: \.self) { theme in
+                            Text(theme.displayName).tag(theme)
+                        }
+                    }
                 }
             }
             Toggle("Show lock-screen clock", isOn: Binding(

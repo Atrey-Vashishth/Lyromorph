@@ -21,9 +21,11 @@ Without `DEVELOPMENT_TEAM`, the generated-project build disables code signing. S
 
 ## Acceptance Evidence
 
-- **113 deterministic tests executed**; five opt-in tests are discovered and skipped by default.
+- **138 deterministic tests passed with zero failures**; five opt-in tests are discovered and skipped by default.
 - Latest opt-in run: live LRCLIB and ambient fallback **PASSED**; Music Automation permission and second-display checks **SKIPPED** for unavailable prerequisites. Keyboard traversal **SKIPPED** because the test host could not activate a key control window.
-- **UNVERIFIED:** VoiceOver, physical multi-display behavior, MapKit rendering, live Apple TTML/LLM providers, long-run idle CPU/RSS, real Developer ID notarization, and clean-account Gatekeeper acceptance.
+- **UNVERIFIED:** manual visual acceptance of the presentation styles, VoiceOver, physical multi-display behavior, live MapKit rendering, live Apple TTML/LLM providers, long-run idle CPU/RSS, real Developer ID notarization, and clean-account Gatekeeper acceptance.
+
+The presentation matrix renders each of the 31 original native SwiftUI styles at 640 × 360 with ambient motion enabled and disabled, then renders empty and instrumental fixtures. It also verifies 35 available picker entries and the distinct classic/new Constellation identities. Non-nil `ImageRenderer` output is not manual visual, VoiceOver, physical-display, or live MapKit acceptance.
 
 Never report an environmental skip as a pass.
 
@@ -61,7 +63,7 @@ On a clean macOS 15+ Apple Silicon user account:
 3. Complete Automation permission and verify current-track metadata/transport.
 4. Deny System Audio Recording and verify ambient fallback; re-enable it and verify FFT reactivity.
 5. Navigate every control with Tab and VoiceOver; verify labels, values, transport actions, sheets, and popovers.
-6. Exercise all four themes, fast vocals, long lines, and instrumental gaps.
+6. Exercise all 35 themes: four classic themes plus **Word Layouts**, **Stretch & Impact**, **Camera & Lens**, **Layers & Depth**, **Paper & Print**, and **Interfaces & Scenes**. Cover fast vocals, long lines, empty/instrumental gaps, and normal/reduced motion.
 7. Test single, mirrored, and split displays, including monitor reconnect.
 8. Verify idle activation, paused clock-only mode, 12-point dismissal, and display-sleep assertion release.
 9. Skip rapidly across tracks and confirm no stale lyrics or retained MapKit cards.

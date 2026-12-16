@@ -84,6 +84,8 @@ public struct VisualizerStageView: View {
                 onGlowSettings: onGlowSettings,
                 onToggleMotion: onToggleMotion
             )
+        default:
+            LyricPresentationView(style: theme, state: effectiveState)
         }
     }
 }

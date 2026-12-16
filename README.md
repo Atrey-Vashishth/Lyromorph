@@ -6,7 +6,7 @@ Lyromorph is a native macOS companion for **Apple Music**. It turns Music.app pl
 
 Lyromorph was generated with AI coding tools under human maintainer direction. Architecture, licensing, and release decisions were reviewed iteratively by the maintainer and independent AI code/security reviewers. This is not a claim of comprehensive human code review.
 
-Automated verification executes **113 deterministic XCTest tests**; five opt-in tests are discovered and skipped by default. Release packaging also runs in a fresh clone. Repository CI uses Swift 6.1.2/Xcode 16.4. The latest opt-in run passed live LRCLIB and ambient fallback checks. Keyboard activation, Music Automation permission, and a second display were unavailable, so those checks skipped rather than passed. VoiceOver, physical multi-display layouts, MapKit rendering, live Apple TTML/LLM providers, long-run profiling, and Developer ID notarization remain **UNVERIFIED**.
+Automated verification executes **138 deterministic XCTest tests** with zero failures; five opt-in tests are discovered and skipped by default. Release packaging also runs in a fresh clone. Repository CI uses Swift 6.1.2/Xcode 16.4. The latest opt-in run passed live LRCLIB and ambient fallback checks. Keyboard activation, Music Automation permission, and a second display were unavailable, so those checks skipped rather than passed. Manual visual acceptance of the presentation styles, VoiceOver, physical multi-display layouts, live MapKit rendering, live Apple TTML/LLM providers, long-run profiling, and Developer ID notarization remain **UNVERIFIED**.
 
 ## Requirements
 
@@ -52,6 +52,21 @@ Lyromorph also appears in the menu bar. Enable **Settings → General → Show L
 - Minimal player: previous, play/pause, next, progress scrubber, clock, backdrop, motion, and edge-glow controls.
 - Screensaver: activates after the configured idle interval while Music is playing. Paused clock-only mode is optional.
 - Any key or mouse movement beyond 12 points dismisses screensaver mode.
+
+## Lyric Presentation Families
+
+The picker keeps the four classic themes separate from 31 new styles in six families:
+
+- **Word Layouts:** six moving stacks, grids, and clusters.
+- **Stretch & Impact:** five stretch, bounce, and beat-impact treatments.
+- **Camera & Lens:** six angle, focus, and orbit treatments.
+- **Layers & Depth:** five outline, layered-type, and perspective treatments.
+- **Paper & Print:** five procedural page, ticket, and print treatments.
+- **Interfaces & Scenes:** four window, message, and scene treatments.
+
+All additions are original native SwiftUI interpretations built from procedural drawing and system assets. No VoxelVerse code, previews, or copied assets are included. Reduced motion preserves the active lyric and currently revealed words while removing camera travel, shaking, folding, spinning, scattering, and beat impacts. Empty lyrics and instrumental tracks retain the native empty state.
+
+The `ImageRenderer` matrix covers every new style with motion enabled and disabled, plus empty and instrumental fixtures. It verifies image production, not manual visual quality or hardware behavior.
 
 ## Privacy and Network Use
 

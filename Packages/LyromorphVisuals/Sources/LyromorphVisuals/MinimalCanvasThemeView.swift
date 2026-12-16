@@ -178,8 +178,12 @@ public struct MinimalCanvasThemeView: VisualizerTheme {
 
             HStack(spacing: 12) {
                 Menu {
-                    ForEach(VisualizerThemeKind.allCases, id: \.self) { theme in
-                        Button(theme.displayName) { onThemeSelected(theme) }
+                    ForEach(PresentationCatalog.availableSections, id: \.id) { section in
+                        Section(section.title) {
+                            ForEach(section.themes, id: \.self) { theme in
+                                Button(theme.displayName) { onThemeSelected(theme) }
+                            }
+                        }
                     }
                 } label: {
                     Label("Theme", systemImage: "rectangle.3.group")
