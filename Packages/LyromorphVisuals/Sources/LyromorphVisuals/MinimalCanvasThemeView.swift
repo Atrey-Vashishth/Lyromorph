@@ -11,6 +11,8 @@ public struct MinimalCanvasThemeView: VisualizerTheme {
     public var isActive: Bool
     public var motionPaused: Bool
     public var motionControlEnabled: Bool
+    public var displayMode: DisplayMode
+    public var onDisplayModeSelected: @Sendable (DisplayMode) -> Void
     public var onThemeSelected: @Sendable (VisualizerThemeKind) -> Void
     public var onToggleClock: @Sendable () -> Void
     public var onGlowSettings: @Sendable () -> Void
@@ -28,6 +30,8 @@ public struct MinimalCanvasThemeView: VisualizerTheme {
         isActive: Bool = true,
         motionPaused: Bool = false,
         motionControlEnabled: Bool = true,
+        displayMode: DisplayMode = .single,
+        onDisplayModeSelected: @escaping @Sendable (DisplayMode) -> Void = { _ in },
         onThemeSelected: @escaping @Sendable (VisualizerThemeKind) -> Void = { _ in },
         onToggleClock: @escaping @Sendable () -> Void = {},
         onGlowSettings: @escaping @Sendable () -> Void = {},
@@ -39,6 +43,8 @@ public struct MinimalCanvasThemeView: VisualizerTheme {
         self.isActive = isActive
         self.motionPaused = motionPaused
         self.motionControlEnabled = motionControlEnabled
+        self.displayMode = displayMode
+        self.onDisplayModeSelected = onDisplayModeSelected
         self.onThemeSelected = onThemeSelected
         self.onToggleClock = onToggleClock
         self.onGlowSettings = onGlowSettings
@@ -189,6 +195,8 @@ public struct MinimalCanvasThemeView: VisualizerTheme {
                     Label("Theme", systemImage: "rectangle.3.group")
                 }
                 .focused($focusedControl, equals: .themeMenu)
+                DisplayModeMenu(selection: displayMode, onSelect: onDisplayModeSelected)
+                    .focused($focusedControl, equals: .displayMode)
                 Button("Clock", action: onToggleClock)
                     .accessibilityLabel("Toggle clock")
                     .focused($focusedControl, equals: .clock)
@@ -229,7 +237,7 @@ public struct MinimalCanvasThemeView: VisualizerTheme {
 }
 
 private enum HUDControl: Hashable {
-    case previous, playPause, next, scrubber, themeMenu, clock, glow, motion, backdrop
+    case previous, playPause, next, scrubber, themeMenu, displayMode, clock, glow, motion, backdrop
 }
 
 private struct LyromorphTransportButtonStyle: ButtonStyle {

@@ -26,6 +26,8 @@ struct VisualizerWindowView: View {
                 transport: model.transportActions(),
                 isActive: model.isVisible,
                 motionPaused: model.settings.ambientMotionPaused,
+                displayMode: model.settings.displayMode,
+                onDisplayModeSelected: { mode in Task { @MainActor in model.selectDisplayMode(mode) } },
                 onThemeSelected: { theme in Task { @MainActor in model.settings.selectedTheme = theme } },
                 onToggleClock: { Task { @MainActor in model.settings.showsClock.toggle() } },
                 onGlowSettings: { Task { @MainActor in model.presentGlowSettings() } },
