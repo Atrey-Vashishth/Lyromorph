@@ -8,6 +8,8 @@ public struct VisualizerStageView: View {
     public var transport: TransportActions
     public var isActive: Bool
     public var motionPaused: Bool
+    public var displayMode: DisplayMode
+    public var onDisplayModeSelected: @Sendable (DisplayMode) -> Void
     public var onThemeSelected: @Sendable (VisualizerThemeKind) -> Void
     public var onToggleClock: @Sendable () -> Void
     public var onGlowSettings: @Sendable () -> Void
@@ -21,6 +23,8 @@ public struct VisualizerStageView: View {
         transport: TransportActions = TransportActions(),
         isActive: Bool = true,
         motionPaused: Bool = false,
+        displayMode: DisplayMode = .single,
+        onDisplayModeSelected: @escaping @Sendable (DisplayMode) -> Void = { _ in },
         onThemeSelected: @escaping @Sendable (VisualizerThemeKind) -> Void = { _ in },
         onToggleClock: @escaping @Sendable () -> Void = {},
         onGlowSettings: @escaping @Sendable () -> Void = {},
@@ -32,6 +36,8 @@ public struct VisualizerStageView: View {
         self.transport = transport
         self.isActive = isActive
         self.motionPaused = motionPaused
+        self.displayMode = displayMode
+        self.onDisplayModeSelected = onDisplayModeSelected
         self.onThemeSelected = onThemeSelected
         self.onToggleClock = onToggleClock
         self.onGlowSettings = onGlowSettings
@@ -52,6 +58,13 @@ public struct VisualizerStageView: View {
         ZStack {
             themeView
                 .transition(.opacity)
+            if DedicatedControlsPolicy.usesSharedOverlay(for: theme) {
+                DedicatedControlsOverlay(
+                    displayMode: displayMode,
+                    onDisplayModeSelected: onDisplayModeSelected,
+                    onThemeSelected: onThemeSelected
+                )
+            }
             if effectiveState.showsClock && theme != .minimalCanvas {
                 LockScreenClockOverlay(palette: effectiveState.palette)
                     .allowsHitTesting(false)
@@ -79,11 +92,15 @@ public struct VisualizerStageView: View {
                 isActive: isActive,
                 motionPaused: motionPaused,
                 motionControlEnabled: !reduceMotion,
+                displayMode: displayMode,
+                onDisplayModeSelected: onDisplayModeSelected,
                 onThemeSelected: onThemeSelected,
                 onToggleClock: onToggleClock,
                 onGlowSettings: onGlowSettings,
                 onToggleMotion: onToggleMotion
             )
+        default:
+            LyricPresentationView(style: theme, state: effectiveState)
         }
     }
 }

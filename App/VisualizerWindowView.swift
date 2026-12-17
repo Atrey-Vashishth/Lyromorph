@@ -26,14 +26,19 @@ struct VisualizerWindowView: View {
                 transport: model.transportActions(),
                 isActive: model.isVisible,
                 motionPaused: model.settings.ambientMotionPaused,
+                displayMode: model.settings.displayMode,
+                onDisplayModeSelected: { mode in Task { @MainActor in model.selectDisplayMode(mode) } },
                 onThemeSelected: { theme in Task { @MainActor in model.settings.selectedTheme = theme } },
                 onToggleClock: { Task { @MainActor in model.settings.showsClock.toggle() } },
                 onGlowSettings: { Task { @MainActor in model.presentGlowSettings() } },
                 onToggleMotion: { Task { @MainActor in model.settings.ambientMotionPaused.toggle() } }
             )
+            .background(DedicatedBackgroundPolicy.background(
+                isClockOnly: false,
+                palette: model.frameState(for: geometry.size).palette
+            ).swiftUIColor)
             }
         }
-        .background(.black)
         .onAppear { model.systemReduceMotion = reduceMotion }
         .onChange(of: reduceMotion) { _, newValue in model.systemReduceMotion = newValue }
     }

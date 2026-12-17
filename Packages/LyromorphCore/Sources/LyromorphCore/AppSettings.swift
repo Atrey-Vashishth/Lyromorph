@@ -6,12 +6,80 @@ public enum VisualizerThemeKind: String, Codable, CaseIterable, Hashable, Sendab
     case messagesMap
     case minimalCanvas
 
+    case styleShip
+    case styleVisual
+    case styleScatter
+    case styleReel
+    case styleMosaic
+    case styleSlant
+
+    case styleElastic
+    case styleStomp
+    case styleWarp
+    case styleRecoil
+    case styleFlex
+
+    case styleFisheye
+    case styleFisheyeVisual
+    case styleGlide
+    case styleIris
+    case styleFollowFocus
+    case styleConstellation
+
+    case styleEcho
+    case stylePrism
+    case styleHinge
+    case styleTorque
+    case styleRush
+
+    case styleBroadside
+    case styleTypeset
+    case styleClippings
+    case styleSilverType
+    case styleHighlighter
+
+    case stylePortal
+    case styleStoryboard
+    case styleScript
+    case styleCutscene
+
     public var displayName: String {
         switch self {
         case .constellation: "Constellation"
         case .kineticTypography: "Kinetic Typography"
         case .messagesMap: "Messages + Map"
         case .minimalCanvas: "Minimal / Canvas"
+        case .styleShip: "Ship"
+        case .styleVisual: "Visual"
+        case .styleScatter: "Scatter"
+        case .styleReel: "Reel"
+        case .styleMosaic: "Mosaic"
+        case .styleSlant: "Slant"
+        case .styleElastic: "Elastic"
+        case .styleStomp: "Stomp"
+        case .styleWarp: "Warp"
+        case .styleRecoil: "Recoil"
+        case .styleFlex: "Flex"
+        case .styleFisheye: "Fisheye"
+        case .styleFisheyeVisual: "Fisheye Visual"
+        case .styleGlide: "Glide"
+        case .styleIris: "Iris"
+        case .styleFollowFocus: "Follow Focus"
+        case .styleConstellation: "Constellation"
+        case .styleEcho: "Echo"
+        case .stylePrism: "Prism"
+        case .styleHinge: "Hinge"
+        case .styleTorque: "Torque"
+        case .styleRush: "Rush"
+        case .styleBroadside: "Broadside"
+        case .styleTypeset: "Typeset"
+        case .styleClippings: "Clippings"
+        case .styleSilverType: "Silver Type"
+        case .styleHighlighter: "Highlighter"
+        case .stylePortal: "Portal"
+        case .styleStoryboard: "Storyboard"
+        case .styleScript: "Script"
+        case .styleCutscene: "Cutscene"
         }
     }
 }
