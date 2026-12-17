@@ -1,5 +1,10 @@
 import Foundation
 
+struct StompContent {
+    let history: String
+    let activeWord: String
+}
+
 enum StretchImpactEngine {
     static func elasticScale(progress: Double) -> Double {
         let progress = boundedProgress(progress)
@@ -25,6 +30,12 @@ enum StretchImpactEngine {
         guard lineCount > 0 else { return [] }
         let active = min(lineCount - 1, max(0, active))
         return Array(max(0, active - 1)...min(lineCount - 1, active + 1))
+    }
+
+    static func stompContent(_ words: [String], maximumHistory: Int = 96) -> StompContent {
+        guard let activeWord = words.last else { return StompContent(history: "", activeWord: "") }
+        let history = words.dropLast().joined(separator: " ")
+        return StompContent(history: String(history.suffix(maximumHistory)), activeWord: activeWord)
     }
 
     static func stompText(_ words: [String], maximumHistory: Int = 96) -> String {

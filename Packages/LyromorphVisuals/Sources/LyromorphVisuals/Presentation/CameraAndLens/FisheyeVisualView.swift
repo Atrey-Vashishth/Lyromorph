@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct FisheyeVisualView: View {
+    static let contentVerticalScale = 2.0
     let frame: PresentationFrame
 
     var body: some View {
@@ -63,7 +64,7 @@ struct FisheyeVisualView: View {
             characterCount: characterCount,
             widthFactor: 1.4,
             maximum: 54,
-            verticalScale: 1.8
+            verticalScale: Self.contentVerticalScale
         )
     }
 

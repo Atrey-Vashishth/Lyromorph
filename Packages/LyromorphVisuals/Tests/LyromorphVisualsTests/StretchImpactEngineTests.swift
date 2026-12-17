@@ -26,4 +26,16 @@ final class StretchImpactEngineTests: XCTestCase {
         XCTAssertTrue(longActiveText.hasSuffix(longActiveWord))
         XCTAssertEqual(longActiveText.count, 127)
     }
+
+    func testStompContentBoundsHistoryViewsAndPreservesActiveWord() {
+        let activeWord = String(repeating: "A", count: 120)
+        let content = StretchImpactEngine.stompContent([
+            String(repeating: "h", count: 120),
+            activeWord
+        ])
+
+        XCTAssertEqual(content.history.count, 96)
+        XCTAssertEqual(content.activeWord, activeWord)
+        XCTAssertLessThanOrEqual(content.history.count + 1, 97)
+    }
 }

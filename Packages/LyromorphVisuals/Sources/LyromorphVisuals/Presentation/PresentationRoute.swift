@@ -1,6 +1,6 @@
 import LyromorphCore
 
-enum PresentationRoute: String, Equatable, Sendable {
+enum PresentationRoute: String, Equatable, Sendable, CaseIterable {
     case styleShip
     case styleVisual
     case styleScatter

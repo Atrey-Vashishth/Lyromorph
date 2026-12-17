@@ -5,20 +5,25 @@ struct StompView: View {
 
     var body: some View {
         let visibleWords = WordLayoutEngine.reelWords(count: frame.words.count, maximum: 12)
-        let text = StretchImpactEngine.stompText(visibleWords.map { frame.words[$0].text })
+        let content = StretchImpactEngine.stompContent(visibleWords.map { frame.words[$0].text })
         Group {
             if frame.allowsAmbientMotion {
                 HStack(spacing: 0) {
-                    ForEach(Array(text.enumerated()), id: \.offset) { index, character in
+                    ForEach(Array(content.history.enumerated()), id: \.offset) { index, character in
                         let angle = StretchImpactEngine.stompAngle(progress: activeProgress)
                         Text(String(character))
                             .rotationEffect(.degrees(angle * (index.isMultiple(of: 2) ? 1 : -0.5)))
                             .scaleEffect(1 + abs(angle) / 24 * 0.15)
                             .offset(y: abs(angle) * 0.25)
                     }
+                    Text(content.activeWord)
+                        .rotationEffect(.degrees(StretchImpactEngine.stompAngle(progress: activeProgress) * -0.5))
+                        .scaleEffect(1 + abs(StretchImpactEngine.stompAngle(progress: activeProgress)) / 24 * 0.15)
+                        .offset(y: abs(StretchImpactEngine.stompAngle(progress: activeProgress)) * 0.25)
+                        .padding(.leading, content.history.isEmpty ? 0 : 4)
                 }
             } else {
-                Text(text)
+                Text(content.history + (content.history.isEmpty ? "" : " ") + content.activeWord)
             }
         }
         .font(.system(size: fontSize, weight: .black, design: .rounded))

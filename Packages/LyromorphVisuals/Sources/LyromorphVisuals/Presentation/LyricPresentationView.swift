@@ -26,21 +26,8 @@ public struct LyricPresentationView: View {
     }
 
     @ViewBuilder private func content(for frame: PresentationFrame) -> some View {
-        if let route = PresentationRoute(style: style), let family = route.family {
-            switch family {
-            case .wordLayouts:
-                WordLayoutsFamilyView(route: route, frame: frame)
-            case .stretchAndImpact:
-                StretchImpactFamilyView(route: route, frame: frame)
-            case .cameraAndLens:
-                CameraLensFamilyView(route: route, frame: frame)
-            case .layersAndDepth:
-                LayeredTextFamilyView(route: route, frame: frame)
-            case .paperAndPrint:
-                PaperPrintFamilyView(route: route, frame: frame)
-            case .interfacesAndScenes:
-                SceneFamilyView(route: route, frame: frame)
-            }
+        if let route = PresentationRoute(style: style) {
+            PresentationRenderer.view(for: route, frame: frame)
         } else {
             VisualEmptyState(quality: frame.quality, palette: frame.palette, hasTrack: true)
         }
