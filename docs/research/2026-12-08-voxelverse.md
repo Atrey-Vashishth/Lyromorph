@@ -157,7 +157,7 @@ Lyromorph now preserves its four classic themes and implements all 31 styles as 
 
 Reduced motion retains the active lyric and currently revealed words while removing camera travel, shaking, folding, spinning, scattering, and beat impacts. Empty lyrics and instrumental tracks use the native empty state.
 
-The measured full test run reported **158 deterministic tests passed with zero failures** and five opt-in tests skipped. Package totals were 16 Core, 15 MusicBridge, 10 Audio, 39 Lyrics, 51 Visuals, and 27 root tests with five skips. The nine presentation-matrix tests passed, covering pure routes, active-word bounds, seeks, viewport fitting, normal and reduced-motion `ImageRenderer` frames, empty/instrumental fixtures, final 35-entry picker availability, and distinct classic/new Constellation identities. These renderer checks are not manual visual, VoiceOver, physical-display, or live MapKit verification; those acceptance paths remain **UNVERIFIED**.
+The measured full test run reported **160 deterministic tests passed with zero failures** and five opt-in tests skipped. Package totals were 16 Core, 15 MusicBridge, 10 Audio, 39 Lyrics, 51 Visuals, and 29 root tests with five skips. The nine presentation-matrix tests passed, covering pure routes, active-word bounds, seeks, viewport fitting, normal and reduced-motion `ImageRenderer` frames, empty/instrumental fixtures, final 35-entry picker availability, and distinct classic/new Constellation identities. These renderer checks are not manual visual, VoiceOver, physical-display, or live MapKit verification; those acceptance paths remain **UNVERIFIED**.
 
 ## Recommendations for Lyromorph
 

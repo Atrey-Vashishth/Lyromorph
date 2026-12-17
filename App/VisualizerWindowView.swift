@@ -33,9 +33,12 @@ struct VisualizerWindowView: View {
                 onGlowSettings: { Task { @MainActor in model.presentGlowSettings() } },
                 onToggleMotion: { Task { @MainActor in model.settings.ambientMotionPaused.toggle() } }
             )
+            .background(DedicatedBackgroundPolicy.background(
+                isClockOnly: false,
+                palette: model.frameState(for: geometry.size).palette
+            ).swiftUIColor)
             }
         }
-        .background(.black)
         .onAppear { model.systemReduceMotion = reduceMotion }
         .onChange(of: reduceMotion) { _, newValue in model.systemReduceMotion = newValue }
     }

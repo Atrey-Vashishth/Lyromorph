@@ -6,7 +6,7 @@ Lyromorph is a native macOS companion for **Apple Music**. It turns Music.app pl
 
 Lyromorph was generated with AI coding tools under human maintainer direction. Architecture, licensing, and release decisions were reviewed iteratively by the maintainer and independent AI code/security reviewers. This is not a claim of comprehensive human code review.
 
-Automated verification executes **158 deterministic XCTest tests** with zero failures; five opt-in tests are discovered and skipped by default. Release packaging also runs in a fresh clone. Repository CI uses Swift 6.1.2/Xcode 16.4. The latest opt-in run passed live Music playback-state, LRCLIB, and ambient fallback checks. Keyboard activation and a second display were unavailable, so those checks skipped rather than passed. Manual visual acceptance of the presentation styles, VoiceOver, physical multi-display layouts, live MapKit rendering, live Apple TTML/LLM providers, long-run profiling, and Developer ID notarization remain **UNVERIFIED**.
+Automated verification executes **160 deterministic XCTest tests** with zero failures; five opt-in tests are discovered and skipped by default. Release packaging also runs in a fresh clone. Repository CI uses Swift 6.1.2/Xcode 16.4. The latest opt-in run passed live Music playback-state, LRCLIB, and ambient fallback checks. Keyboard activation and a second display were unavailable, so those checks skipped rather than passed. Manual visual acceptance of the presentation styles, VoiceOver, physical multi-display layouts, live MapKit rendering, live Apple TTML/LLM providers, long-run profiling, and Developer ID notarization remain **UNVERIFIED**.
 
 ## Requirements
 

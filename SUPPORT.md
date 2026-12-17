@@ -46,7 +46,7 @@ The picker preserves the four classic themes and adds 31 original native SwiftUI
 
 Reduced motion keeps the active lyric and currently revealed words while removing camera travel, shaking, folding, spinning, scattering, and beat impacts. Empty lyrics and instrumental tracks use the native empty state instead of a presentation frame.
 
-The current full test run reports **158 deterministic tests passed** and five opt-in tests skipped. The presentation matrix checks non-nil `ImageRenderer` output for every new style with motion enabled and disabled, plus empty and instrumental fixtures. It does not establish visual quality, VoiceOver behavior, physical-display behavior, or live MapKit rendering; those paths remain **UNVERIFIED** pending manual acceptance.
+The current full test run reports **160 deterministic tests passed** and five opt-in tests skipped. The presentation matrix checks non-nil `ImageRenderer` output for every new style with motion enabled and disabled, plus empty and instrumental fixtures. It does not establish visual quality, VoiceOver behavior, physical-display behavior, or live MapKit rendering; those paths remain **UNVERIFIED** pending manual acceptance.
 
 ## Reset cached lyrics and enrichment
 
