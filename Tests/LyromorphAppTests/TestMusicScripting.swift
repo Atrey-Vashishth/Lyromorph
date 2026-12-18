@@ -6,6 +6,7 @@ actor PermissionScripting: MusicScripting {
     private(set) var currentTrackCalls = 0
     private(set) var positionCalls = 0
     private(set) var seekCalls = 0
+    private(set) var playPauseCalls = 0
     private(set) var lastSeek: TimeInterval?
     private(set) var favoriteWriteCalls = 0
     private(set) var lastFavoriteTrackID: String?
@@ -49,6 +50,7 @@ actor PermissionScripting: MusicScripting {
     }
 
     func playPause() async throws {
+        playPauseCalls += 1
         if let transportError { throw transportError }
     }
 

@@ -13,6 +13,7 @@ struct PlayerView: View {
     @State private var isTransportFocused = false
     @State private var breathing = false
     @State private var focusedAuxiliaryControls: Set<PlayerControl> = []
+    @FocusState private var playerRootFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(model: AppModel, initialMode: PlayerViewMode = .card) {
@@ -36,9 +37,22 @@ struct PlayerView: View {
             .animation(allowsMotion ? .easeInOut(duration: 0.25) : nil, value: presentation.mode)
             .onContinuousHover { _ in revealImmersiveControls() }
             .onTapGesture { revealImmersiveControls() }
-            .onKeyPress { _ in
+            .focusable(presentation.mode == .immersive)
+            .focused($playerRootFocused)
+            .onKeyPress { key in
+                guard presentation.mode == .immersive else { return .ignored }
                 revealImmersiveControls()
-                return .ignored
+                switch key.key {
+                case .space:
+                    model.transportActions().playPause()
+                case .leftArrow:
+                    model.transportActions().previous()
+                case .rightArrow:
+                    model.transportActions().next()
+                default:
+                    return .ignored
+                }
+                return .handled
             }
         }
         .background(model.frameState.palette.deepBackground.swiftUIColor)
@@ -57,6 +71,7 @@ struct PlayerView: View {
             focusedAuxiliaryControls.removeAll()
             isTransportFocused = false
             guard presentation.mode == .immersive else {
+                playerRootFocused = false
                 if immersiveControls.reveal() { NSCursor.unhide() }
                 return
             }
@@ -68,6 +83,7 @@ struct PlayerView: View {
                     isScrubbing: scrubbing.position != nil,
                     hasFocusedControl: !focusedAuxiliaryControls.isEmpty || isTransportFocused
                 ) {
+                    playerRootFocused = true
                     NSCursor.hide()
                 }
             }

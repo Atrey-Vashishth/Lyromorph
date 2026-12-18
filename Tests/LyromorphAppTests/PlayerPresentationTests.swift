@@ -48,14 +48,86 @@ final class PlayerPresentationTests: XCTestCase {
         }
     }
 
-    func testKeyboardRevealRestoresIdleHiddenImmersiveControls() {
-        var state = PlayerImmersiveControlsState()
-        XCTAssertTrue(state.hideIfNeeded(idleTime: 3, isScrubbing: false, hasFocusedControl: false))
-        XCTAssertFalse(state.isVisible)
+    func testHiddenImmersiveControlsReclaimFocusAndOperateWithSpaceKey() async throws {
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.regular)
+        let scripting = PermissionScripting()
+        await scripting.setTrack(Self.fixtureTrack)
+        _ = await scripting.requestPermission()
+        let coordinator = MusicPlaybackCoordinator(
+            observer: MusicNotificationObserver(center: DistributedNotificationCenter()),
+            scripting: scripting
+        )
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = AppModel(
+            defaults: Self.isolatedDefaults(prefix: "LyromorphPlayerKeyboardTests"),
+            legacyDefaults: Self.isolatedDefaults(prefix: "LuminaPlayerKeyboardTests"),
+            musicCoordinator: coordinator,
+            cacheDirectory: root.appending(path: "Lyromorph/Cache", directoryHint: .isDirectory),
+            legacyCacheDirectory: root.appending(path: "Lumina/Cache", directoryHint: .isDirectory)
+        )
+        await model.start()
+        defer {
+            model.controlWindow.window?.close()
+        }
+        let trackDeadline = ContinuousClock.now + .seconds(2)
+        while model.playback.track?.persistentID != Self.fixtureTrack.persistentID && ContinuousClock.now < trackDeadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(model.playback.track, Self.fixtureTrack)
+        model.controlWindow.window?.close()
+        NSApp.setActivationPolicy(.regular)
+        NSRunningApplication.current.activate(options: [.activateAllWindows])
 
-        state.reveal()
+        let hostWindow = NSWindow(
+            contentRect: NSRect(x: 100, y: 100, width: 900, height: 650),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        hostWindow.isReleasedWhenClosed = false
+        let hostingController = NSHostingController(
+            rootView: PlayerView(model: model, initialMode: .immersive).frame(width: 900, height: 650)
+        )
+        hostWindow.contentViewController = hostingController
+        hostWindow.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        defer { hostWindow.close() }
+        try await Task.sleep(for: .milliseconds(100))
+        hostWindow.makeFirstResponder(hostWindow)
 
-        XCTAssertTrue(state.isVisible)
+        try await Task.sleep(for: .milliseconds(3_600))
+
+        let recoveredResponder = hostWindow.firstResponder
+        XCTAssertFalse(recoveredResponder === hostWindow, "Player root must reclaim focus after hiding transport")
+        XCTAssertTrue(recoveredResponder is NSView, "Player root must be an NSView key-event recipient")
+
+        let playPauseCallsBeforeKey = await scripting.playPauseCalls
+        let event = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: [],
+            timestamp: 0,
+            windowNumber: hostWindow.windowNumber,
+            context: nil,
+            characters: " ",
+            charactersIgnoringModifiers: " ",
+            isARepeat: false,
+            keyCode: 49
+        ))
+        hostWindow.sendEvent(event)
+        let transportDeadline = ContinuousClock.now + .seconds(1)
+        while await scripting.playPauseCalls == playPauseCallsBeforeKey && ContinuousClock.now < transportDeadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        let playPauseCallsAfterKey = await scripting.playPauseCalls
+        XCTAssertEqual(playPauseCallsAfterKey, playPauseCallsBeforeKey + 1)
+        await model.stop()
+        hostWindow.contentViewController = nil
+        hostWindow.close()
+        try await Task.sleep(for: .milliseconds(50))
     }
 
     func testRepeatedIdleChecksBalanceCursorHideAndReveal() {
