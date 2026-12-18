@@ -121,6 +121,16 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var llmEnrichmentEnabled: Bool
     public var showDockIcon: Bool
     public var ambientMotionPaused: Bool
+    public var typography: TypographySettings
+    public var autoSyncColors: Bool
+    public var lyricTextOverride: RGBColor?
+    public var highlightOverride: RGBColor?
+    public var secondaryTextOverride: RGBColor?
+    public var backgroundMode: BackgroundMode
+    public var keepAwakeDuringPlayback: Bool
+    public var screensaverPlayerEnabled: Bool
+    public var nonLockscreenVisibility: Bool
+    public var contextualLocationCardsEnabled: Bool
 
     public init(
         edgeGlow: EdgeGlowConfig = EdgeGlowConfig(),
@@ -134,7 +144,17 @@ public struct AppSettings: Codable, Hashable, Sendable {
         appleTTMLProviderEnabled: Bool = false,
         llmEnrichmentEnabled: Bool = false,
         showDockIcon: Bool = false,
-        ambientMotionPaused: Bool = false
+        ambientMotionPaused: Bool = false,
+        typography: TypographySettings = TypographySettings(),
+        autoSyncColors: Bool = true,
+        lyricTextOverride: RGBColor? = nil,
+        highlightOverride: RGBColor? = nil,
+        secondaryTextOverride: RGBColor? = nil,
+        backgroundMode: BackgroundMode = .ambientMesh,
+        keepAwakeDuringPlayback: Bool = false,
+        screensaverPlayerEnabled: Bool = true,
+        nonLockscreenVisibility: Bool = true,
+        contextualLocationCardsEnabled: Bool = false
     ) {
         self.edgeGlow = edgeGlow
         self.selectedTheme = selectedTheme
@@ -148,16 +168,32 @@ public struct AppSettings: Codable, Hashable, Sendable {
         self.llmEnrichmentEnabled = llmEnrichmentEnabled
         self.showDockIcon = showDockIcon
         self.ambientMotionPaused = ambientMotionPaused
+        self.typography = typography
+        self.autoSyncColors = autoSyncColors
+        self.lyricTextOverride = lyricTextOverride
+        self.highlightOverride = highlightOverride
+        self.secondaryTextOverride = secondaryTextOverride
+        self.backgroundMode = backgroundMode
+        self.keepAwakeDuringPlayback = keepAwakeDuringPlayback
+        self.screensaverPlayerEnabled = screensaverPlayerEnabled
+        self.nonLockscreenVisibility = nonLockscreenVisibility
+        self.contextualLocationCardsEnabled = contextualLocationCardsEnabled
     }
 
     private enum CodingKeys: String, CodingKey {
         case edgeGlow, selectedTheme, showsClock, displayMode, screensaverTimeout
         case allowScreensaverWhenPaused, backdropMode, globalShortcut
         case appleTTMLProviderEnabled, llmEnrichmentEnabled, showDockIcon, ambientMotionPaused
+        case typography, autoSyncColors, lyricTextOverride, highlightOverride, secondaryTextOverride
+        case backgroundMode, keepAwakeDuringPlayback, screensaverPlayerEnabled
+        case nonLockscreenVisibility, contextualLocationCardsEnabled
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        let backdropMode = try container.decode(MinimalBackdropMode.self, forKey: .backdropMode)
+        let backgroundMode = try container.decodeIfPresent(BackgroundMode.self, forKey: .backgroundMode)
+            ?? (backdropMode == .pureBlack ? .pureBlack : .ambientMesh)
         try self.init(
             edgeGlow: container.decode(EdgeGlowConfig.self, forKey: .edgeGlow),
             selectedTheme: container.decode(VisualizerThemeKind.self, forKey: .selectedTheme),
@@ -165,12 +201,22 @@ public struct AppSettings: Codable, Hashable, Sendable {
             displayMode: container.decode(DisplayMode.self, forKey: .displayMode),
             screensaverTimeout: container.decode(TimeInterval.self, forKey: .screensaverTimeout),
             allowScreensaverWhenPaused: container.decode(Bool.self, forKey: .allowScreensaverWhenPaused),
-            backdropMode: container.decode(MinimalBackdropMode.self, forKey: .backdropMode),
+            backdropMode: backdropMode,
             globalShortcut: container.decodeIfPresent(GlobalShortcut.self, forKey: .globalShortcut),
             appleTTMLProviderEnabled: container.decode(Bool.self, forKey: .appleTTMLProviderEnabled),
             llmEnrichmentEnabled: container.decode(Bool.self, forKey: .llmEnrichmentEnabled),
             showDockIcon: container.decodeIfPresent(Bool.self, forKey: .showDockIcon) ?? false,
-            ambientMotionPaused: container.decodeIfPresent(Bool.self, forKey: .ambientMotionPaused) ?? false
+            ambientMotionPaused: container.decodeIfPresent(Bool.self, forKey: .ambientMotionPaused) ?? false,
+            typography: container.decodeIfPresent(TypographySettings.self, forKey: .typography) ?? TypographySettings(),
+            autoSyncColors: container.decodeIfPresent(Bool.self, forKey: .autoSyncColors) ?? true,
+            lyricTextOverride: container.decodeIfPresent(RGBColor.self, forKey: .lyricTextOverride),
+            highlightOverride: container.decodeIfPresent(RGBColor.self, forKey: .highlightOverride),
+            secondaryTextOverride: container.decodeIfPresent(RGBColor.self, forKey: .secondaryTextOverride),
+            backgroundMode: backgroundMode,
+            keepAwakeDuringPlayback: container.decodeIfPresent(Bool.self, forKey: .keepAwakeDuringPlayback) ?? false,
+            screensaverPlayerEnabled: container.decodeIfPresent(Bool.self, forKey: .screensaverPlayerEnabled) ?? true,
+            nonLockscreenVisibility: container.decodeIfPresent(Bool.self, forKey: .nonLockscreenVisibility) ?? true,
+            contextualLocationCardsEnabled: container.decodeIfPresent(Bool.self, forKey: .contextualLocationCardsEnabled) ?? false
         )
     }
 }

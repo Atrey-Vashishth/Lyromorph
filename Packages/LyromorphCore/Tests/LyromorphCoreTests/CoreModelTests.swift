@@ -124,6 +124,85 @@ final class CoreModelTests: XCTestCase {
         XCTAssertFalse(settings.llmEnrichmentEnabled)
         XCTAssertFalse(settings.showDockIcon)
     }
+
+    func testVisualControlSettingsDecodeLegacyPayloadWithCurrentDefaults() throws {
+        let legacy = AppSettings()
+        let data = try JSONEncoder().encode(legacy)
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let visualControlKeys = [
+            "typography",
+            "autoSyncColors",
+            "lyricTextOverride",
+            "highlightOverride",
+            "secondaryTextOverride",
+            "backgroundMode",
+            "keepAwakeDuringPlayback",
+            "screensaverPlayerEnabled",
+            "nonLockscreenVisibility",
+            "contextualLocationCardsEnabled"
+        ]
+        visualControlKeys.forEach { object.removeValue(forKey: $0) }
+
+        let legacyData = try JSONSerialization.data(withJSONObject: object)
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: legacyData)
+
+        XCTAssertEqual(decoded.typography, TypographySettings())
+        XCTAssertTrue(decoded.autoSyncColors)
+        XCTAssertNil(decoded.lyricTextOverride)
+        XCTAssertNil(decoded.highlightOverride)
+        XCTAssertNil(decoded.secondaryTextOverride)
+        XCTAssertEqual(decoded.backgroundMode, .ambientMesh)
+        XCTAssertFalse(decoded.keepAwakeDuringPlayback)
+        XCTAssertTrue(decoded.screensaverPlayerEnabled)
+        XCTAssertTrue(decoded.nonLockscreenVisibility)
+        XCTAssertFalse(decoded.contextualLocationCardsEnabled)
+        XCTAssertEqual(decoded.selectedTheme, legacy.selectedTheme)
+        XCTAssertEqual(decoded.edgeGlow, legacy.edgeGlow)
+    }
+
+    func testPureBlackLegacyBackdropMigratesBackgroundMode() throws {
+        var legacy = AppSettings()
+        legacy.backdropMode = .pureBlack
+        let data = try JSONEncoder().encode(legacy)
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        object.removeValue(forKey: "backgroundMode")
+
+        let legacyData = try JSONSerialization.data(withJSONObject: object)
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: legacyData)
+
+        XCTAssertEqual(decoded.backdropMode, .pureBlack)
+        XCTAssertEqual(decoded.backgroundMode, .pureBlack)
+    }
+
+    func testTypographySettingsClampAndFontRawValueRoundTrips() {
+        XCTAssertEqual(TypographySettings(textScale: -1).textScale, 0.75)
+        XCTAssertEqual(TypographySettings(textScale: 1).textScale, 1)
+        XCTAssertEqual(TypographySettings(textScale: 2).textScale, 1.5)
+        XCTAssertEqual(TypographySettings(textScale: .nan).textScale, 1)
+
+        XCTAssertEqual(LyricFontChoice.allCases.count, 7)
+        for font in LyricFontChoice.allCases {
+            XCTAssertEqual(LyricFontChoice(rawValue: font.rawValue), font)
+        }
+    }
+
+    func testPaletteDecodesLegacyWithoutHighlight() throws {
+        let palette = ColorPalette(
+            primary: RGBColor(red: 0.1, green: 0.2, blue: 0.3),
+            secondary: RGBColor(red: 0.4, green: 0.5, blue: 0.6),
+            accent: RGBColor(red: 0.7, green: 0.8, blue: 0.9),
+            deepBackground: RGBColor(red: 0.01, green: 0.02, blue: 0.03)
+        )
+        let data = try JSONEncoder().encode(palette)
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        object.removeValue(forKey: "highlight")
+
+        let legacyData = try JSONSerialization.data(withJSONObject: object)
+        let legacyPalette = try JSONDecoder().decode(ColorPalette.self, from: legacyData)
+
+        XCTAssertEqual(legacyPalette.highlight, legacyPalette.accent)
+        XCTAssertEqual(legacyPalette, palette)
+    }
 }
 
 extension TrackMetadata {

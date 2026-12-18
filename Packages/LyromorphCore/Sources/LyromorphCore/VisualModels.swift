@@ -23,12 +23,40 @@ public struct ColorPalette: Codable, Hashable, Sendable {
     public var secondary: RGBColor
     public var accent: RGBColor
     public var deepBackground: RGBColor
+    public var highlight: RGBColor
 
-    public init(primary: RGBColor, secondary: RGBColor, accent: RGBColor, deepBackground: RGBColor) {
+    public init(
+        primary: RGBColor,
+        secondary: RGBColor,
+        accent: RGBColor,
+        deepBackground: RGBColor,
+        highlight: RGBColor? = nil
+    ) {
         self.primary = primary
         self.secondary = secondary
         self.accent = accent
         self.deepBackground = deepBackground
+        self.highlight = highlight ?? accent
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case primary, secondary, accent, deepBackground, highlight
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let primary = try container.decode(RGBColor.self, forKey: .primary)
+        let secondary = try container.decode(RGBColor.self, forKey: .secondary)
+        let accent = try container.decode(RGBColor.self, forKey: .accent)
+        let deepBackground = try container.decode(RGBColor.self, forKey: .deepBackground)
+        let highlight = try container.decodeIfPresent(RGBColor.self, forKey: .highlight)
+        self.init(
+            primary: primary,
+            secondary: secondary,
+            accent: accent,
+            deepBackground: deepBackground,
+            highlight: highlight
+        )
     }
 
     public static let fallback = ColorPalette(
@@ -54,6 +82,10 @@ public enum EdgeGlowColorMode: Codable, Hashable, Sendable {
 public enum MinimalBackdropMode: String, Codable, CaseIterable, Hashable, Sendable {
     case ambientCanvas
     case pureBlack
+}
+
+public enum BackgroundMode: String, Codable, CaseIterable, Hashable, Sendable {
+    case pureBlack, ambientMesh, fullBleedArtwork, fluidArtworkMask
 }
 
 public struct EdgeGlowConfig: Codable, Hashable, Sendable {
