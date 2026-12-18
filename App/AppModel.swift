@@ -55,6 +55,7 @@ final class AppModel {
     var systemReduceMotion = false
     var showingOnboarding = false
     var showingGlowSettings = false
+    private(set) var isFavoriteWritePending = false
 
     @ObservationIgnored private(set) var hasStarted = false
     @ObservationIgnored private var frameTask: Task<Void, Never>?
@@ -65,6 +66,7 @@ final class AppModel {
     @ObservationIgnored private var currentArtworkData: Data?
     @ObservationIgnored private var paletteAnimation: PaletteInterpolator?
     @ObservationIgnored private var credentialOperations = LatestOperation()
+    @ObservationIgnored private var favoriteOperations = LatestOperation()
 
     init(
         defaults: UserDefaults = .standard,
@@ -215,8 +217,32 @@ final class AppModel {
             seek: { [weak self] seconds in
                 guard let self else { return }
                 Task { await self.performTransport({ try await self.musicCoordinator.engine.seek(to: seconds) }) }
+            },
+            toggleFavorite: { [weak self] in
+                guard let self else { return }
+                Task { await self.toggleFavorite() }
             }
         )
+    }
+
+    private func toggleFavorite() async {
+        guard let sourceTrack = playback.track else { return }
+        let operation = favoriteOperations.begin()
+        let sourceTrackID = sourceTrack.persistentID
+        let targetValue = !sourceTrack.isFavorited
+        isFavoriteWritePending = true
+        await performTransport {
+            try await self.musicCoordinator.engine.setFavorited(targetValue, forTrackID: sourceTrackID)
+            guard self.favoriteOperations.isCurrent(operation), self.currentTrackID == sourceTrackID else { return }
+            let snapshot = await self.musicCoordinator.engine.currentSnapshot()
+            guard self.favoriteOperations.isCurrent(operation),
+                  self.currentTrackID == sourceTrackID,
+                  snapshot.track?.persistentID == sourceTrackID else { return }
+            self.handlePlayback(snapshot)
+        }
+        if favoriteOperations.isCurrent(operation) {
+            isFavoriteWritePending = false
+        }
     }
 
     private func performTransport(_ operation: @MainActor () async throws -> Void) async {

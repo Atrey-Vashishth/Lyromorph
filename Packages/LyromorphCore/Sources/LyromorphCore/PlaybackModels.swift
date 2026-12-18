@@ -13,6 +13,7 @@ public struct TrackMetadata: Codable, Hashable, Sendable {
     public var album: String
     public var duration: TimeInterval
     public var artworkData: Data?
+    public var isFavorited: Bool
 
     public init(
         persistentID: String,
@@ -20,7 +21,8 @@ public struct TrackMetadata: Codable, Hashable, Sendable {
         artist: String,
         album: String,
         duration: TimeInterval,
-        artworkData: Data? = nil
+        artworkData: Data? = nil,
+        isFavorited: Bool = false
     ) {
         self.persistentID = persistentID
         self.title = title
@@ -28,6 +30,28 @@ public struct TrackMetadata: Codable, Hashable, Sendable {
         self.album = album
         self.duration = duration.isFinite ? max(0, duration) : 0
         self.artworkData = artworkData
+        self.isFavorited = isFavorited
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case persistentID
+        case title
+        case artist
+        case album
+        case duration
+        case artworkData
+        case isFavorited
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        persistentID = try container.decode(String.self, forKey: .persistentID)
+        title = try container.decode(String.self, forKey: .title)
+        artist = try container.decode(String.self, forKey: .artist)
+        album = try container.decode(String.self, forKey: .album)
+        duration = try container.decode(TimeInterval.self, forKey: .duration)
+        artworkData = try container.decodeIfPresent(Data.self, forKey: .artworkData)
+        isFavorited = try container.decodeIfPresent(Bool.self, forKey: .isFavorited) ?? false
     }
 }
 

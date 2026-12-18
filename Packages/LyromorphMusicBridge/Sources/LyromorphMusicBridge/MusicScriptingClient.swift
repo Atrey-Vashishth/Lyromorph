@@ -28,6 +28,13 @@ public protocol MusicScripting: Sendable {
     func nextTrack() async throws
     func previousTrack() async throws
     func seek(to seconds: TimeInterval) async throws
+    func setFavorited(_ favorited: Bool, forTrackID trackID: String) async throws
+}
+
+public extension MusicScripting {
+    func setFavorited(_ favorited: Bool, forTrackID trackID: String) async throws {
+        throw MusicBridgeError.unavailable
+    }
 }
 
 public actor MusicScriptingClient: MusicScripting {
@@ -98,7 +105,8 @@ public actor MusicScriptingClient: MusicScripting {
                 artist: string(object.value(forKey: "artist")) ?? "Unknown Artist",
                 album: string(object.value(forKey: "album")) ?? "Unknown Album",
                 duration: number(object.value(forKey: "duration")) ?? 0,
-                artworkData: cachedArtwork[id]
+                artworkData: cachedArtwork[id],
+                isFavorited: boolean(object.value(forKey: "favorited"))
             )
             if track.artworkData == nil, let data = loadArtwork(from: object) {
                 cacheArtwork(data, for: id)
@@ -133,6 +141,17 @@ public actor MusicScriptingClient: MusicScripting {
     public func seek(to seconds: TimeInterval) async throws {
         try withPermission {
             try runningApplication().setValue(max(0, seconds), forKey: "playerPosition")
+        }
+    }
+
+    public func setFavorited(_ favorited: Bool, forTrackID trackID: String) async throws {
+        try withPermission {
+            let app = try runningApplication()
+            guard let object = app.value(forKey: "currentTrack") as? SBObject,
+                  string(object.value(forKey: "persistentID")) == trackID else {
+                throw MusicBridgeError.unavailable
+            }
+            object.setValue(favorited, forKey: "favorited")
         }
     }
 
@@ -189,6 +208,14 @@ public actor MusicScriptingClient: MusicScripting {
         case let value as NSNumber: value.doubleValue
         case let value as Int: TimeInterval(value)
         default: nil
+        }
+    }
+
+    private func boolean(_ value: Any?) -> Bool {
+        switch value {
+        case let value as Bool: value
+        case let value as NSNumber: value.boolValue
+        default: false
         }
     }
 }

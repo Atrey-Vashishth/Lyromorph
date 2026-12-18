@@ -161,6 +161,11 @@ public actor PlaybackSyncEngine: PlaybackSource {
         await refresh()
     }
 
+    public func setFavorited(_ favorited: Bool, forTrackID trackID: String) async throws {
+        try await scripting.setFavorited(favorited, forTrackID: trackID)
+        await refresh()
+    }
+
     public func seek(to seconds: TimeInterval, at time: TimeInterval? = nil) async throws {
         try await scripting.seek(to: seconds)
         reanchor(track: track, state: state, position: seconds, at: time)
