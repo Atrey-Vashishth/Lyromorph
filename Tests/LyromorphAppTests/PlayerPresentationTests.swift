@@ -130,6 +130,71 @@ final class PlayerPresentationTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(50))
     }
 
+    func testVisibleFocusedFavoriteButtonUsesSpaceForFavorite() async throws {
+        let hosted = try await makeVisibleKeyboardPlayer(focus: .favorite)
+        defer {
+            hosted.window.close()
+            hosted.model.controlWindow.window?.close()
+            try? FileManager.default.removeItem(at: hosted.root)
+        }
+        let favoriteCallsBefore = await hosted.scripting.favoriteWriteCalls
+        let playPauseCallsBefore = await hosted.scripting.playPauseCalls
+        let previousCallsBefore = await hosted.scripting.previousTrackCalls
+
+        try await sendHostedKey(" ", keyCode: 49, to: hosted.window)
+        try await Task.sleep(for: .milliseconds(200))
+
+        let favoriteCallsAfter = await hosted.scripting.favoriteWriteCalls
+        let playPauseCallsAfter = await hosted.scripting.playPauseCalls
+        let previousCallsAfter = await hosted.scripting.previousTrackCalls
+        XCTAssertEqual(favoriteCallsAfter, favoriteCallsBefore + 1, "Space must activate focused Favorite")
+        XCTAssertEqual(playPauseCallsAfter, playPauseCallsBefore, "Favorite must not invoke Play/Pause")
+        XCTAssertEqual(previousCallsAfter, previousCallsBefore, "Favorite focus must not invoke Previous")
+        try await finishKeyboardPlayer(hosted)
+    }
+
+    func testVisibleFocusedSliderUsesArrowKeysForAdjustment() async throws {
+        let hosted = try await makeVisibleKeyboardPlayer(focus: .scrubber)
+        defer {
+            hosted.window.close()
+            hosted.model.controlWindow.window?.close()
+            try? FileManager.default.removeItem(at: hosted.root)
+        }
+        let seekCallsBefore = await hosted.scripting.seekCalls
+        let nextCallsBefore = await hosted.scripting.nextTrackCalls
+        let previousCallsBefore = await hosted.scripting.previousTrackCalls
+        let playPauseCallsBefore = await hosted.scripting.playPauseCalls
+
+        try await sendHostedKey("\u{F703}", keyCode: 124, to: hosted.window)
+        try await Task.sleep(for: .milliseconds(200))
+
+        let seekCallsAfter = await hosted.scripting.seekCalls
+        let lastSeek = await hosted.scripting.lastSeek
+        let nextCallsAfter = await hosted.scripting.nextTrackCalls
+        let previousCallsAfter = await hosted.scripting.previousTrackCalls
+        let playPauseCallsAfter = await hosted.scripting.playPauseCalls
+        XCTAssertEqual(seekCallsAfter, seekCallsBefore + 1, "Slider arrow must seek")
+        XCTAssertGreaterThan(lastSeek ?? 0, 0, "Slider arrow must adjust playback position")
+        XCTAssertEqual(nextCallsAfter, nextCallsBefore, "Slider arrow must not invoke Next")
+        XCTAssertEqual(previousCallsAfter, previousCallsBefore, "Slider arrow must not invoke Previous")
+        XCTAssertEqual(playPauseCallsAfter, playPauseCallsBefore, "Slider arrow must not invoke Play/Pause")
+
+        try await sendHostedKey("\u{F702}", keyCode: 123, to: hosted.window)
+        try await Task.sleep(for: .milliseconds(200))
+
+        let seekCallsAfterLeftArrow = await hosted.scripting.seekCalls
+        let lastSeekAfterLeftArrow = await hosted.scripting.lastSeek
+        let nextCallsAfterLeftArrow = await hosted.scripting.nextTrackCalls
+        let previousCallsAfterLeftArrow = await hosted.scripting.previousTrackCalls
+        let playPauseCallsAfterLeftArrow = await hosted.scripting.playPauseCalls
+        XCTAssertEqual(seekCallsAfterLeftArrow, seekCallsAfter + 1, "Left Arrow must adjust the Slider")
+        XCTAssertEqual(lastSeekAfterLeftArrow ?? -1, 0, accuracy: 0.001, "Left Arrow must clamp adjustment at the start")
+        XCTAssertEqual(nextCallsAfterLeftArrow, nextCallsBefore, "Left Arrow must not invoke Next")
+        XCTAssertEqual(previousCallsAfterLeftArrow, previousCallsBefore, "Left Arrow must not invoke Previous")
+        XCTAssertEqual(playPauseCallsAfterLeftArrow, playPauseCallsBefore, "Left Arrow must not invoke Play/Pause")
+        try await finishKeyboardPlayer(hosted)
+    }
+
     func testRepeatedIdleChecksBalanceCursorHideAndReveal() {
         var state = PlayerImmersiveControlsState()
 
@@ -204,6 +269,96 @@ final class PlayerPresentationTests: XCTestCase {
         await model.stop()
     }
 
+    private struct HostedKeyboardPlayer {
+        let window: NSWindow
+        let model: AppModel
+        let scripting: PermissionScripting
+        let root: URL
+    }
+
+    private func makeVisibleKeyboardPlayer(focus: PlayerTransportControl) async throws -> HostedKeyboardPlayer {
+        _ = NSApplication.shared
+        let scripting = PermissionScripting()
+        await scripting.setTrack(Self.fixtureTrack)
+        _ = await scripting.requestPermission()
+        let coordinator = MusicPlaybackCoordinator(
+            observer: MusicNotificationObserver(center: DistributedNotificationCenter()),
+            scripting: scripting
+        )
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        let model = AppModel(
+            defaults: Self.isolatedDefaults(prefix: "LyromorphVisibleKeyboardTests"),
+            legacyDefaults: Self.isolatedDefaults(prefix: "LuminaVisibleKeyboardTests"),
+            musicCoordinator: coordinator,
+            cacheDirectory: root.appending(path: "Lyromorph/Cache", directoryHint: .isDirectory),
+            legacyCacheDirectory: root.appending(path: "Lumina/Cache", directoryHint: .isDirectory)
+        )
+        await model.start()
+        let trackDeadline = ContinuousClock.now + .seconds(2)
+        while model.playback.track?.persistentID != Self.fixtureTrack.persistentID && ContinuousClock.now < trackDeadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(model.playback.track, Self.fixtureTrack)
+        model.controlWindow.window?.close()
+        model.settings.ambientMotionPaused = true
+        NSApp.setActivationPolicy(.regular)
+        NSRunningApplication.current.activate(options: [.activateAllWindows])
+
+        let window = PlayerTestKeyWindow(
+            contentRect: NSRect(x: 100, y: 100, width: 900, height: 650),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentViewController = NSHostingController(
+            rootView: PlayerView(model: model, initialMode: .immersive, initialTransportFocus: focus)
+                .frame(width: 900, height: 650)
+        )
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        try await Task.sleep(for: .milliseconds(100))
+        return HostedKeyboardPlayer(window: window, model: model, scripting: scripting, root: root)
+    }
+
+    private func sendHostedKey(_ characters: String, keyCode: UInt16, to window: NSWindow) async throws {
+        let event = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: [],
+            timestamp: 0,
+            windowNumber: window.windowNumber,
+            context: nil,
+            characters: characters,
+            charactersIgnoringModifiers: characters,
+            isARepeat: false,
+            keyCode: keyCode
+        ))
+        window.sendEvent(event)
+        try await Task.sleep(for: .milliseconds(20))
+        let keyUp = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyUp,
+            location: .zero,
+            modifierFlags: [],
+            timestamp: 0,
+            windowNumber: window.windowNumber,
+            context: nil,
+            characters: characters,
+            charactersIgnoringModifiers: characters,
+            isARepeat: false,
+            keyCode: keyCode
+        ))
+        window.sendEvent(keyUp)
+        try await Task.sleep(for: .milliseconds(20))
+    }
+
+    private func finishKeyboardPlayer(_ hosted: HostedKeyboardPlayer) async throws {
+        await hosted.model.stop()
+        hosted.window.contentViewController = nil
+        hosted.window.close()
+        try await Task.sleep(for: .milliseconds(50))
+    }
+
     private static let fixtureTrack = TrackMetadata(
         persistentID: "PLAYER-FIXTURE",
         title: "Night Drive",
@@ -231,4 +386,9 @@ final class PlayerPresentationTests: XCTestCase {
         defaults.removePersistentDomain(forName: suiteName)
         return defaults
     }
+}
+
+private final class PlayerTestKeyWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+    override var isKeyWindow: Bool { true }
 }

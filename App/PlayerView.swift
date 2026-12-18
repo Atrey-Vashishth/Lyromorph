@@ -5,6 +5,7 @@ import LyromorphVisuals
 
 struct PlayerView: View {
     let model: AppModel
+    let initialTransportFocus: PlayerTransportControl?
     @State private var presentation: PlayerPresentationState
     @State private var scrubbing = PlaybackScrubbing()
     @State private var immersiveControls = PlayerImmersiveControlsState()
@@ -16,8 +17,13 @@ struct PlayerView: View {
     @FocusState private var playerRootFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(model: AppModel, initialMode: PlayerViewMode = .card) {
+    init(
+        model: AppModel,
+        initialMode: PlayerViewMode = .card,
+        initialTransportFocus: PlayerTransportControl? = nil
+    ) {
         self.model = model
+        self.initialTransportFocus = initialTransportFocus
         _presentation = State(initialValue: PlayerPresentationState(mode: initialMode))
     }
 
@@ -41,7 +47,9 @@ struct PlayerView: View {
             .focused($playerRootFocused)
             .onKeyPress { key in
                 guard presentation.mode == .immersive else { return .ignored }
+                let controlsWereHidden = !immersiveControls.isVisible
                 revealImmersiveControls()
+                guard controlsWereHidden else { return .ignored }
                 switch key.key {
                 case .space:
                     model.transportActions().playPause()
@@ -154,6 +162,7 @@ struct PlayerView: View {
                 }
                 PlayerTransport(
                     model: model,
+                    initialFocus: initialTransportFocus,
                     scrubbing: $scrubbing,
                     onInteraction: revealImmersiveControls,
                     onFocusChange: { focused in
@@ -213,6 +222,7 @@ struct PlayerView: View {
                 VStack(spacing: 10) {
                     PlayerTransport(
                         model: model,
+                        initialFocus: initialTransportFocus,
                         scrubbing: $scrubbing,
                         onInteraction: revealImmersiveControls,
                         onFocusChange: { focused in
@@ -402,12 +412,13 @@ private enum PlayerControl: Hashable {
     case lyrics, settings, card, immersive
 }
 
-private enum PlayerTransportControl: Hashable {
+enum PlayerTransportControl: Hashable {
     case favorite, previous, playPause, next, options, scrubber
 }
 
 private struct PlayerTransport<Options: View>: View {
     let model: AppModel
+    let initialFocus: PlayerTransportControl?
     @Binding var scrubbing: PlaybackScrubbing
     let onInteraction: () -> Void
     let onFocusChange: (Bool) -> Void
@@ -418,26 +429,43 @@ private struct PlayerTransport<Options: View>: View {
         VStack(spacing: 7) {
             HStack(spacing: 10) {
                 PlayerFavoriteButton(model: model)
+                    .focusable()
                     .focused($focusedControl, equals: .favorite)
+                    .onKeyPress { key in
+                        guard key.key == .space else { return .ignored }
+                        model.transportActions().toggleFavorite()
+                        return .handled
+                    }
                 Button("Previous", systemImage: "backward.fill", action: model.transportActions().previous)
                     .labelStyle(.iconOnly)
                     .accessibilityLabel("Previous track")
-                    .keyboardShortcut(.leftArrow, modifiers: [])
+                    .focusable()
                     .focused($focusedControl, equals: .previous)
+                    .onKeyPress { key in
+                        guard key.key == .leftArrow else { return .ignored }
+                        model.transportActions().previous()
+                        return .handled
+                    }
                 Button(model.isPlaying ? "Pause" : "Play", systemImage: model.isPlaying ? "pause.fill" : "play.fill") {
                     model.transportActions().playPause()
                 }
                 .labelStyle(.iconOnly)
                 .font(.title3)
                 .accessibilityLabel(model.isPlaying ? "Pause" : "Play")
-                .keyboardShortcut(.space, modifiers: [])
+                .focusable()
                 .focused($focusedControl, equals: .playPause)
                 Button("Next", systemImage: "forward.fill", action: model.transportActions().next)
                     .labelStyle(.iconOnly)
                     .accessibilityLabel("Next track")
-                    .keyboardShortcut(.rightArrow, modifiers: [])
+                    .focusable()
                     .focused($focusedControl, equals: .next)
+                    .onKeyPress { key in
+                        guard key.key == .rightArrow else { return .ignored }
+                        model.transportActions().next()
+                        return .handled
+                    }
                 optionsMenu
+                    .focusable()
                     .focused($focusedControl, equals: .options)
             }
             .buttonStyle(PlayerTransportButtonStyle())
@@ -464,6 +492,7 @@ private struct PlayerTransport<Options: View>: View {
                     )
                     .accessibilityLabel("Playback position")
                     .accessibilityValue("\(formatPlaybackTime(scrubbing.position ?? model.playback.position)) of \(formatPlaybackTime(model.playback.duration))")
+                    .focusable()
                     .focused($focusedControl, equals: .scrubber)
                     Text(formatPlaybackTime(model.playback.duration))
                 }
@@ -474,6 +503,24 @@ private struct PlayerTransport<Options: View>: View {
         .onChange(of: focusedControl) { _, control in
             onFocusChange(control != nil)
             if control != nil { onInteraction() }
+        }
+        .onKeyPress { key in
+            guard focusedControl == .scrubber else { return .ignored }
+            let adjustment: TimeInterval
+            switch key.key {
+            case .leftArrow: adjustment = -1
+            case .rightArrow: adjustment = 1
+            default: return .ignored
+            }
+            let position = scrubbing.position ?? model.playback.position
+            let adjustedPosition = min(model.playback.duration, max(0, position + adjustment))
+            model.transportActions().seek(adjustedPosition)
+            scrubbing.reset()
+            onInteraction()
+            return .handled
+        }
+        .task {
+            if let initialFocus { focusedControl = initialFocus }
         }
     }
 }
@@ -506,6 +553,7 @@ struct PlayerLyricsButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Lyrics")
+        .focusable()
         .focused($focused)
         .onChange(of: focused) { _, focused in onFocusChange(focused) }
     }
@@ -521,6 +569,7 @@ struct PlayerSettingsButton: View {
             model.presentGlowSettings()
         }
         .accessibilityLabel("Settings")
+        .focusable()
         .focused($focused)
         .onChange(of: focused) { _, focused in onFocusChange(focused) }
     }
@@ -537,6 +586,7 @@ private struct PlayerViewModeButton: View {
     var body: some View {
         Button(title, systemImage: systemImage, action: action)
             .accessibilityLabel(accessibilityLabel)
+            .focusable()
             .focused($focused)
             .onChange(of: focused) { _, focused in onFocusChange(focused) }
     }
