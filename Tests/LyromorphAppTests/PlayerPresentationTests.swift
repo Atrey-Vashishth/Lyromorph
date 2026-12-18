@@ -4,6 +4,7 @@ import SwiftUI
 @testable import Lyromorph
 import LyromorphCore
 import LyromorphMusicBridge
+import LyromorphLyrics
 
 @MainActor
 final class PlayerPresentationTests: XCTestCase {
@@ -46,6 +47,102 @@ final class PlayerPresentationTests: XCTestCase {
                 XCTAssertEqual(state.mode, initialMode)
             }
         }
+    }
+
+    func testPreviewRestoresExactPriorPresentationState() {
+        for initialMode in [PlayerViewMode.card, .immersive, .lyrics] {
+            var state = PlayerPresentationState(mode: initialMode)
+            let liveState = state
+
+            state.startPreview()
+            XCTAssertTrue(state.isPreviewing)
+            XCTAssertEqual(state.mode, .lyrics)
+            state.startPreview()
+            state.stopPreview()
+
+            XCTAssertEqual(state, liveState)
+            state.stopPreview()
+            XCTAssertEqual(state, liveState)
+        }
+    }
+
+    func testPreviewClockFreezesWhenHiddenOrMotionIsNotAllowed() {
+        XCTAssertEqual(
+            PlayerPreviewTiming.position(elapsed: 8, isVisible: true, allowsMotion: true),
+            8
+        )
+        XCTAssertEqual(
+            PlayerPreviewTiming.position(elapsed: 8, isVisible: false, allowsMotion: true),
+            0
+        )
+        XCTAssertEqual(
+            PlayerPreviewTiming.position(elapsed: 8, isVisible: true, allowsMotion: false),
+            0
+        )
+    }
+
+    func testPreviewStartStopIsolatesLivePlaybackScriptingProvidersAndCache() async throws {
+        _ = NSApplication.shared
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer {
+            try? FileManager.default.removeItem(at: root)
+        }
+        let cacheDirectory = root.appending(path: "Lyromorph/Cache", directoryHint: .isDirectory)
+        let legacyCacheDirectory = root.appending(path: "Lumina/Cache", directoryHint: .isDirectory)
+        let liveLyrics = TimedTrackLyrics(
+            lines: [TimedLine(words: [TimedWord(text: "Live fixture", start: 0, end: 4)])],
+            quality: .wordSynced,
+            providerID: "lrclib"
+        )
+        let cache = DiskTrackCacheStore(directory: cacheDirectory, legacyDirectory: legacyCacheDirectory)
+        try await cache.save(
+            CachedTrackData(
+                cachedAt: Date(timeIntervalSince1970: 1_700_000_000),
+                lyrics: liveLyrics,
+                enrichment: TrackEnrichment(cues: [], providerID: "fixture")
+            ),
+            for: Self.fixtureTrack
+        )
+        let scripting = PreviewCountingScripting(track: Self.fixtureTrack)
+        let coordinator = MusicPlaybackCoordinator(
+            observer: MusicNotificationObserver(center: DistributedNotificationCenter()),
+            scripting: scripting,
+            clock: PreviewFixedClock()
+        )
+        let model = AppModel(
+            defaults: Self.isolatedDefaults(prefix: "LyromorphPreviewIsolationTests"),
+            legacyDefaults: Self.isolatedDefaults(prefix: "LuminaPreviewIsolationTests"),
+            musicCoordinator: coordinator,
+            cacheDirectory: cacheDirectory,
+            legacyCacheDirectory: legacyCacheDirectory
+        )
+        defer { model.controlWindow.window?.close() }
+        await model.start()
+        let deadline = ContinuousClock.now + .seconds(2)
+        while model.frameState.lyrics != liveLyrics && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(model.frameState.lyrics, liveLyrics)
+        XCTAssertEqual(model.playback.track, Self.fixtureTrack)
+        XCTAssertTrue(model.isPlaying)
+
+        let callsBefore = await scripting.calls
+        let playbackBefore = model.frameState.playback
+        let lyricsBefore = model.frameState.lyrics
+        let cacheBefore = try cacheContents(at: cacheDirectory)
+        var presentation = PlayerPresentationState(mode: .immersive)
+
+        presentation.startPreview()
+        XCTAssertTrue(presentation.isPreviewing)
+        presentation.stopPreview()
+        XCTAssertFalse(presentation.isPreviewing)
+
+        let callsAfter = await scripting.calls
+        XCTAssertEqual(callsAfter, callsBefore, "Preview must not call scripting or transport")
+        XCTAssertEqual(model.frameState.playback, playbackBefore)
+        XCTAssertEqual(model.frameState.lyrics, lyricsBefore)
+        XCTAssertEqual(try cacheContents(at: cacheDirectory), cacheBefore, "Preview must not touch cached track data")
+        await model.stop()
     }
 
     func testHiddenImmersiveControlsReclaimFocusAndOperateWithSpaceKey() async throws {
@@ -409,6 +506,13 @@ final class PlayerPresentationTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(50))
     }
 
+    private func cacheContents(at directory: URL) throws -> [String: Data] {
+        let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        return try Dictionary(uniqueKeysWithValues: files.map { file in
+            (file.lastPathComponent, try Data(contentsOf: file))
+        })
+    }
+
     private static let fixtureTrack = TrackMetadata(
         persistentID: "PLAYER-FIXTURE",
         title: "Night Drive",
@@ -436,6 +540,69 @@ final class PlayerPresentationTests: XCTestCase {
         defaults.removePersistentDomain(forName: suiteName)
         return defaults
     }
+}
+
+private struct PreviewFixedClock: MonotonicClock {
+    func now() -> TimeInterval { 100 }
+}
+
+private struct PreviewScriptingCalls: Equatable, Sendable {
+    var playerPosition = 0
+    var playerState = 0
+    var currentTrack = 0
+    var artworkData = 0
+    var permissionStatus = 0
+    var requestPermission = 0
+    var playPause = 0
+    var nextTrack = 0
+    var previousTrack = 0
+    var seek = 0
+    var setFavorited = 0
+}
+
+private actor PreviewCountingScripting: MusicScripting {
+    private let track: TrackMetadata
+    private(set) var calls = PreviewScriptingCalls()
+
+    init(track: TrackMetadata) {
+        self.track = track
+    }
+
+    func playerPosition() async throws -> TimeInterval {
+        calls.playerPosition += 1
+        return 12
+    }
+
+    func playerState() async throws -> PlaybackState {
+        calls.playerState += 1
+        return .playing
+    }
+
+    func currentTrack() async throws -> TrackMetadata? {
+        calls.currentTrack += 1
+        return track
+    }
+
+    func artworkData() async throws -> Data? {
+        calls.artworkData += 1
+        return nil
+    }
+
+    func permissionStatus() async -> PermissionStatus {
+        calls.permissionStatus += 1
+        return .granted
+    }
+
+    func requestPermission() async -> PermissionStatus {
+        calls.requestPermission += 1
+        return .granted
+    }
+
+    func playPause() async throws { calls.playPause += 1 }
+    func nextTrack() async throws { calls.nextTrack += 1 }
+    func previousTrack() async throws { calls.previousTrack += 1 }
+    func seek(to seconds: TimeInterval) async throws { calls.seek += 1 }
+    func setFavorited(_ favorited: Bool, forTrackID trackID: String) async throws { calls.setFavorited += 1 }
 }
 
 private final class PlayerTestKeyWindow: NSWindow {

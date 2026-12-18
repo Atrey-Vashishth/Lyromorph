@@ -8,7 +8,9 @@ enum PlayerViewMode: Hashable {
 
 struct PlayerPresentationState: Hashable {
     private(set) var mode: PlayerViewMode
+    private(set) var isPreviewing = false
     private var nonLyricsMode: PlayerViewMode = .card
+    private var previewReturnMode: PlayerViewMode?
 
     init(mode: PlayerViewMode = .card) {
         self.mode = mode
@@ -40,5 +42,19 @@ struct PlayerPresentationState: Hashable {
             nonLyricsMode = mode
             mode = .lyrics
         }
+    }
+
+    mutating func startPreview() {
+        guard !isPreviewing else { return }
+        previewReturnMode = mode
+        isPreviewing = true
+        mode = .lyrics
+    }
+
+    mutating func stopPreview() {
+        guard isPreviewing else { return }
+        mode = previewReturnMode ?? nonLyricsMode
+        previewReturnMode = nil
+        isPreviewing = false
     }
 }

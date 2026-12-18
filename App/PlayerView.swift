@@ -7,6 +7,7 @@ struct PlayerView: View {
     let model: AppModel
     let initialTransportFocus: PlayerTransportControl?
     @State private var presentation: PlayerPresentationState
+    @State private var previewStartDate = Date()
     @State private var scrubbing = PlaybackScrubbing()
     @State private var immersiveControls = PlayerImmersiveControlsState()
     @State private var lastInteraction = Date()
@@ -31,13 +32,17 @@ struct PlayerView: View {
         GeometryReader { geometry in
             let frame = model.frameState(for: geometry.size)
             ZStack {
-                switch presentation.mode {
-                case .card:
-                    card(frame: frame)
-                case .immersive:
-                    immersive(frame: frame)
-                case .lyrics:
-                    lyrics(frame: frame)
+                if presentation.isPreviewing {
+                    preview(size: geometry.size)
+                } else {
+                    switch presentation.mode {
+                    case .card:
+                        card(frame: frame)
+                    case .immersive:
+                        immersive(frame: frame)
+                    case .lyrics:
+                        lyrics(frame: frame)
+                    }
                 }
             }
             .animation(allowsMotion ? .easeInOut(duration: 0.25) : nil, value: presentation.mode)
@@ -113,6 +118,77 @@ struct PlayerView: View {
             userPaused: model.settings.ambientMotionPaused,
             isActive: isPlayerActive
         )
+    }
+
+    @ViewBuilder
+    private func preview(size: CGSize) -> some View {
+        if isPlayerActive && allowsMotion {
+            TimelineView(.periodic(from: previewStartDate, by: PlayerPreviewTiming.frameInterval)) { context in
+                previewStage(
+                    at: PlayerPreviewTiming.position(
+                        elapsed: context.date.timeIntervalSince(previewStartDate),
+                        isVisible: isPlayerActive,
+                        allowsMotion: allowsMotion
+                    ),
+                    size: size
+                )
+            }
+        } else {
+            previewStage(
+                at: PlayerPreviewTiming.position(
+                    elapsed: Date().timeIntervalSince(previewStartDate),
+                    isVisible: isPlayerActive,
+                    allowsMotion: allowsMotion
+                ),
+                size: size
+            )
+        }
+    }
+
+    private func previewStage(at position: TimeInterval, size: CGSize) -> some View {
+        var state = SyntheticLyricsPreview.frameState(
+            at: position,
+            viewport: ViewportSize(width: size.width, height: size.height),
+            typography: model.settings.typography
+        )
+        state.allowsAmbientMotion = isPlayerActive && allowsMotion
+        return ZStack {
+            PlayerLyricsStage(
+                model: model,
+                state: state,
+                isActive: isPlayerActive,
+                transport: TransportActions()
+            )
+            VStack {
+                HStack {
+                    Text("Preview — not Now Playing")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 36)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .accessibilityIdentifier("player.syntheticPreviewNotice")
+                    Spacer()
+                    Button("Close Preview", action: stopPreview)
+                        .buttonStyle(.plain)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 36)
+                        .background(.ultraThinMaterial, in: Capsule())
+                }
+                .padding(16)
+                Spacer()
+            }
+        }
+        .foregroundStyle(.white)
+    }
+
+    private func startPreview() {
+        guard !presentation.isPreviewing else { return }
+        previewStartDate = Date()
+        presentation.startPreview()
+    }
+
+    private func stopPreview() {
+        presentation.stopPreview()
     }
 
     private func card(frame: VisualizerFrameState) -> some View {
@@ -333,6 +409,7 @@ struct PlayerView: View {
                 model.settings.ambientMotionPaused.toggle()
             }
             .disabled(reduceMotion)
+            Button("Test Lyrics", action: startPreview)
             Picker("Backdrop", selection: Binding(
                 get: { model.settings.backdropMode },
                 set: { model.settings.backdropMode = $0 }
@@ -381,6 +458,15 @@ struct PlayerView: View {
         guard presentation.mode == .immersive else { return }
         lastInteraction = Date()
         if immersiveControls.reveal() { NSCursor.unhide() }
+    }
+}
+
+enum PlayerPreviewTiming {
+    static let frameInterval: TimeInterval = 1.0 / 30.0
+
+    static func position(elapsed: TimeInterval, isVisible: Bool, allowsMotion: Bool) -> TimeInterval {
+        guard isVisible, allowsMotion else { return 0 }
+        return elapsed
     }
 }
 
@@ -597,8 +683,16 @@ struct PlayerLyricsStage: View {
     let model: AppModel
     let state: VisualizerFrameState
     let isActive: Bool
+    let transport: TransportActions?
 
     var theme: VisualizerThemeKind { model.settings.selectedTheme }
+
+    init(model: AppModel, state: VisualizerFrameState, isActive: Bool, transport: TransportActions? = nil) {
+        self.model = model
+        self.state = state
+        self.isActive = isActive
+        self.transport = transport
+    }
 
     var body: some View {
         VisualizerStageView(
@@ -608,7 +702,7 @@ struct PlayerLyricsStage: View {
                 get: { model.settings.backdropMode },
                 set: { model.settings.backdropMode = $0 }
             ),
-            transport: model.transportActions(),
+            transport: transport ?? model.transportActions(),
             isActive: isActive,
             motionPaused: model.settings.ambientMotionPaused,
             displayMode: model.settings.displayMode,
