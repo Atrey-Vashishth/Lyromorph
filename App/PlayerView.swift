@@ -433,6 +433,7 @@ private struct PlayerTransport<Options: View>: View {
                     .focused($focusedControl, equals: .favorite)
                     .onKeyPress { key in
                         guard key.key == .space else { return .ignored }
+                        guard model.playback.track != nil, !model.isFavoriteWritePending else { return .handled }
                         model.transportActions().toggleFavorite()
                         return .handled
                     }

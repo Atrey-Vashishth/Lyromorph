@@ -226,7 +226,7 @@ final class AppModel {
     }
 
     private func toggleFavorite() async {
-        guard let sourceTrack = playback.track else { return }
+        guard !isFavoriteWritePending, let sourceTrack = playback.track else { return }
         let operation = favoriteOperations.begin()
         let sourceTrackID = sourceTrack.persistentID
         let targetValue = !sourceTrack.isFavorited

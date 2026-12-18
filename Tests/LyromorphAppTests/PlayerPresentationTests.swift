@@ -153,6 +153,56 @@ final class PlayerPresentationTests: XCTestCase {
         try await finishKeyboardPlayer(hosted)
     }
 
+    func testPendingFavoriteWriteRejectsSpaceAndAdditionalStarts() async throws {
+        let hosted = try await makeVisibleKeyboardPlayer(focus: .favorite)
+        defer {
+            hosted.window.close()
+            hosted.model.controlWindow.window?.close()
+            try? FileManager.default.removeItem(at: hosted.root)
+        }
+        await hosted.scripting.setFavoriteWriteDelay(.milliseconds(400))
+
+        try await sendHostedKey(" ", keyCode: 49, to: hosted.window)
+        let firstWriteDeadline = ContinuousClock.now + .seconds(2)
+        while await hosted.scripting.favoriteWriteCalls == 0 && ContinuousClock.now < firstWriteDeadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let firstWriteCalls = await hosted.scripting.favoriteWriteCalls
+        XCTAssertEqual(firstWriteCalls, 1, "Enabled Space must start exactly one Favorite write")
+        XCTAssertTrue(hosted.model.isFavoriteWritePending)
+
+        try await sendHostedKey(" ", keyCode: 49, to: hosted.window)
+        hosted.model.transportActions().toggleFavorite()
+        try await Task.sleep(for: .milliseconds(80))
+
+        let pendingWriteCalls = await hosted.scripting.favoriteWriteCalls
+        XCTAssertEqual(pendingWriteCalls, 1, "Pending Favorite Space and start calls must not start another write")
+        XCTAssertTrue(hosted.model.isFavoriteWritePending)
+
+        let pendingCompletionDeadline = ContinuousClock.now + .seconds(2)
+        while hosted.model.isFavoriteWritePending && ContinuousClock.now < pendingCompletionDeadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertFalse(hosted.model.isFavoriteWritePending)
+
+        await hosted.scripting.setFavoriteWriteDelay(nil)
+        let enabledCallsBefore = await hosted.scripting.favoriteWriteCalls
+        hosted.model.transportActions().toggleFavorite()
+        let enabledWriteDeadline = ContinuousClock.now + .seconds(2)
+        while await hosted.scripting.favoriteWriteCalls == enabledCallsBefore && ContinuousClock.now < enabledWriteDeadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let enabledCallsAfter = await hosted.scripting.favoriteWriteCalls
+        XCTAssertEqual(enabledCallsAfter, enabledCallsBefore + 1, "Enabled Favorite start must write exactly once")
+
+        let enabledCompletionDeadline = ContinuousClock.now + .seconds(2)
+        while hosted.model.isFavoriteWritePending && ContinuousClock.now < enabledCompletionDeadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertFalse(hosted.model.isFavoriteWritePending)
+        try await finishKeyboardPlayer(hosted)
+    }
+
     func testVisibleFocusedSliderUsesArrowKeysForAdjustment() async throws {
         let hosted = try await makeVisibleKeyboardPlayer(focus: .scrubber)
         defer {
