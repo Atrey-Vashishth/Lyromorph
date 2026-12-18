@@ -48,6 +48,29 @@ final class PlayerPresentationTests: XCTestCase {
         }
     }
 
+    func testKeyboardRevealRestoresIdleHiddenImmersiveControls() {
+        var state = PlayerImmersiveControlsState()
+        XCTAssertTrue(state.hideIfNeeded(idleTime: 3, isScrubbing: false, hasFocusedControl: false))
+        XCTAssertFalse(state.isVisible)
+
+        state.reveal()
+
+        XCTAssertTrue(state.isVisible)
+    }
+
+    func testRepeatedIdleChecksBalanceCursorHideAndReveal() {
+        var state = PlayerImmersiveControlsState()
+
+        let hideResults = (0..<3).map { _ in
+            state.hideIfNeeded(idleTime: 3, isScrubbing: false, hasFocusedControl: false)
+        }
+
+        XCTAssertEqual(hideResults, [true, false, false])
+        XCTAssertTrue(state.reveal())
+        XCTAssertFalse(state.reveal())
+        XCTAssertTrue(state.isVisible)
+    }
+
     func testPlayerRendersRealFixtureAtBothSizesInEveryMode() async throws {
         _ = NSApplication.shared
         let scripting = PermissionScripting()

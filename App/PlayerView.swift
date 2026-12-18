@@ -7,7 +7,7 @@ struct PlayerView: View {
     let model: AppModel
     @State private var presentation: PlayerPresentationState
     @State private var scrubbing = PlaybackScrubbing()
-    @State private var controlsVisible = true
+    @State private var immersiveControls = PlayerImmersiveControlsState()
     @State private var lastInteraction = Date()
     @State private var isPlayerActive = false
     @State private var isTransportFocused = false
@@ -36,6 +36,10 @@ struct PlayerView: View {
             .animation(allowsMotion ? .easeInOut(duration: 0.25) : nil, value: presentation.mode)
             .onContinuousHover { _ in revealImmersiveControls() }
             .onTapGesture { revealImmersiveControls() }
+            .onKeyPress { _ in
+                revealImmersiveControls()
+                return .ignored
+            }
         }
         .background(model.frameState.palette.deepBackground.swiftUIColor)
         .onAppear {
@@ -45,7 +49,7 @@ struct PlayerView: View {
         }
         .onDisappear {
             isPlayerActive = false
-            NSCursor.unhide()
+            if immersiveControls.reveal() { NSCursor.unhide() }
         }
         .onChange(of: reduceMotion) { _, newValue in model.systemReduceMotion = newValue }
         .onChange(of: model.playback.track?.persistentID) { _, _ in scrubbing.reset() }
@@ -53,19 +57,17 @@ struct PlayerView: View {
             focusedAuxiliaryControls.removeAll()
             isTransportFocused = false
             guard presentation.mode == .immersive else {
-                controlsVisible = true
-                NSCursor.unhide()
+                if immersiveControls.reveal() { NSCursor.unhide() }
                 return
             }
             revealImmersiveControls()
             while !Task.isCancelled && presentation.mode == .immersive {
                 try? await Task.sleep(for: .milliseconds(500))
-                if HUDAutoHidePolicy.shouldHide(
+                if immersiveControls.hideIfNeeded(
                     idleTime: Date().timeIntervalSince(lastInteraction),
                     isScrubbing: scrubbing.position != nil,
                     hasFocusedControl: !focusedAuxiliaryControls.isEmpty || isTransportFocused
                 ) {
-                    controlsVisible = false
                     NSCursor.hide()
                 }
             }
@@ -191,7 +193,7 @@ struct PlayerView: View {
             .frame(maxHeight: .infinity, alignment: .top)
             .padding(.top, 24)
 
-            if controlsVisible {
+            if immersiveControls.isVisible {
                 VStack(spacing: 10) {
                     PlayerTransport(
                         model: model,
@@ -352,8 +354,31 @@ struct PlayerView: View {
     private func revealImmersiveControls() {
         guard presentation.mode == .immersive else { return }
         lastInteraction = Date()
-        controlsVisible = true
-        NSCursor.unhide()
+        if immersiveControls.reveal() { NSCursor.unhide() }
+    }
+}
+
+struct PlayerImmersiveControlsState {
+    private(set) var isVisible = true
+    private var cursorHidden = false
+
+    @discardableResult
+    mutating func reveal() -> Bool {
+        isVisible = true
+        defer { cursorHidden = false }
+        return cursorHidden
+    }
+
+    @discardableResult
+    mutating func hideIfNeeded(idleTime: TimeInterval, isScrubbing: Bool, hasFocusedControl: Bool) -> Bool {
+        guard isVisible, HUDAutoHidePolicy.shouldHide(
+            idleTime: idleTime,
+            isScrubbing: isScrubbing,
+            hasFocusedControl: hasFocusedControl
+        ) else { return false }
+        isVisible = false
+        cursorHidden = true
+        return true
     }
 }
 
