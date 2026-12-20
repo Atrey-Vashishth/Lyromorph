@@ -8,19 +8,21 @@ public struct AmbientCanvasView: NSViewRepresentable {
     public var audio: AudioEnergySnapshot
     public var isActive: Bool
     public var allowsMotion: Bool
+    public var targetFPS: Int
 
-    public init(palette: ColorPalette, audio: AudioEnergySnapshot, isActive: Bool = true, allowsMotion: Bool = true) {
+    public init(palette: ColorPalette, audio: AudioEnergySnapshot, isActive: Bool = true, allowsMotion: Bool = true, targetFPS: Int = 60) {
         self.palette = palette
         self.audio = audio
         self.isActive = isActive
         self.allowsMotion = allowsMotion
+        self.targetFPS = targetFPS
     }
 
     public func makeCoordinator() -> Coordinator { Coordinator() }
     public func makeNSView(context: Context) -> MTKView {
         let metal = SharedMetalContext.shared
         let view = MTKView(frame: .zero, device: metal?.device)
-        view.preferredFramesPerSecond = 60
+        view.preferredFramesPerSecond = MetalFramePacing.clampedFPS(targetFPS)
         view.enableSetNeedsDisplay = false
         view.isPaused = true
         if let metal, let renderer = AmbientRenderer(metal: metal) {
@@ -31,6 +33,10 @@ public struct AmbientCanvasView: NSViewRepresentable {
     }
 
     public func updateNSView(_ view: MTKView, context: Context) {
+        let clampedFPS = MetalFramePacing.clampedFPS(targetFPS)
+        if view.preferredFramesPerSecond != clampedFPS {
+            view.preferredFramesPerSecond = clampedFPS
+        }
         let changed = context.coordinator.renderer?.update(
             palette: palette,
             audio: audio,

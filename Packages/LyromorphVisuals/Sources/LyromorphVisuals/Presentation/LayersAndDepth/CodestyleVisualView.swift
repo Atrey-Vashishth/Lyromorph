@@ -12,7 +12,8 @@ struct CodestyleVisualView: View {
                 RidgelineMetalView(
                     audio: frame.audio,
                     allowsMotion: frame.allowsAmbientMotion,
-                    time: frame.playbackPosition
+                    time: frame.playbackPosition,
+                    targetFPS: frame.targetFPS
                 )
                 .ignoresSafeArea()
             }

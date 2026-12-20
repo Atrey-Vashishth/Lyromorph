@@ -18,6 +18,7 @@ struct VoxelMetalView: NSViewRepresentable {
     var audio: AudioEnergySnapshot
     var allowsMotion: Bool
     var time: TimeInterval
+    var targetFPS: Int = 60
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -39,13 +40,17 @@ struct VoxelMetalView: NSViewRepresentable {
         view.clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
         view.isPaused = !allowsMotion
         view.enableSetNeedsDisplay = !allowsMotion
-        view.preferredFramesPerSecond = 60
+        view.preferredFramesPerSecond = MetalFramePacing.clampedFPS(targetFPS)
         view.delegate = context.coordinator
         _ = context.coordinator.update(palette: palette, audio: audio, size: view.drawableSize, allowsMotion: allowsMotion, time: time)
         return view
     }
 
     func updateNSView(_ view: MTKView, context: Context) {
+        let clampedFPS = MetalFramePacing.clampedFPS(targetFPS)
+        if view.preferredFramesPerSecond != clampedFPS {
+            view.preferredFramesPerSecond = clampedFPS
+        }
         let changed = context.coordinator.update(
             palette: palette,
             audio: audio,

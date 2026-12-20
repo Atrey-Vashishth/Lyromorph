@@ -60,6 +60,25 @@ public struct TimedTrackLyrics: Codable, Hashable, Sendable {
         self.quality = quality
         self.providerID = providerID
     }
+
+    public func shifted(by offset: TimeInterval) -> TimedTrackLyrics {
+        guard offset.isFinite, offset != 0 else { return self }
+        let shiftedLines = lines.map { line in
+            let shiftedWords = line.words.map { word in
+                TimedWord(
+                    text: word.text,
+                    start: max(0, word.start + offset),
+                    end: max(0, word.end + offset)
+                )
+            }
+            return TimedLine(
+                words: shiftedWords,
+                start: max(0, line.start + offset),
+                end: max(0, line.end + offset)
+            )
+        }
+        return TimedTrackLyrics(lines: shiftedLines, quality: quality, providerID: providerID)
+    }
 }
 
 public struct LandmarkCoordinate: Codable, Hashable, Sendable {
@@ -130,21 +149,50 @@ public struct TrackEnrichment: Codable, Hashable, Sendable {
 
 public struct CachedTrackData: Codable, Hashable, Sendable {
     public static let currentSchemaVersion = 1
+    public static let timingOffsetRange: ClosedRange<TimeInterval> = -2.0...2.0
+    public static let timingOffsetStep: TimeInterval = 0.05
+
+    public static func clampTimingOffset(_ value: TimeInterval) -> TimeInterval {
+        guard value.isFinite else { return 0 }
+        return min(timingOffsetRange.upperBound, max(timingOffsetRange.lowerBound, value))
+    }
 
     public var schemaVersion: Int
     public var cachedAt: Date
     public var lyrics: TimedTrackLyrics
     public var enrichment: TrackEnrichment
+    public var lyricTimingOffset: TimeInterval
 
     public init(
         schemaVersion: Int = CachedTrackData.currentSchemaVersion,
         cachedAt: Date = Date(),
         lyrics: TimedTrackLyrics,
-        enrichment: TrackEnrichment
+        enrichment: TrackEnrichment,
+        lyricTimingOffset: TimeInterval = 0
     ) {
         self.schemaVersion = schemaVersion
         self.cachedAt = cachedAt
         self.lyrics = lyrics
         self.enrichment = enrichment
+        self.lyricTimingOffset = Self.clampTimingOffset(lyricTimingOffset)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion
+        case cachedAt
+        case lyrics
+        case enrichment
+        case lyricTimingOffset
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            schemaVersion: try container.decode(Int.self, forKey: .schemaVersion),
+            cachedAt: try container.decode(Date.self, forKey: .cachedAt),
+            lyrics: try container.decode(TimedTrackLyrics.self, forKey: .lyrics),
+            enrichment: try container.decode(TrackEnrichment.self, forKey: .enrichment),
+            lyricTimingOffset: try container.decodeIfPresent(TimeInterval.self, forKey: .lyricTimingOffset) ?? 0
+        )
     }
 }

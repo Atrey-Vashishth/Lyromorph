@@ -191,6 +191,10 @@ public struct VisualizerFrameState: Sendable {
     public var typography: TypographySettings
     public var backgroundMode: BackgroundMode
     public var safeArea: DisplaySafeArea
+    public var showRomanization: Bool
+    public var showDiagnosticsHUD: Bool
+    public var diagnostics: DiagnosticsSnapshot?
+    public var targetFPS: Int
 
     public init(
         playback: PlaybackSnapshot,
@@ -204,7 +208,11 @@ public struct VisualizerFrameState: Sendable {
         allowsAmbientMotion: Bool = true,
         typography: TypographySettings = TypographySettings(),
         backgroundMode: BackgroundMode = .ambientMesh,
-        safeArea: DisplaySafeArea = .zero
+        safeArea: DisplaySafeArea = .zero,
+        showRomanization: Bool = false,
+        showDiagnosticsHUD: Bool = false,
+        diagnostics: DiagnosticsSnapshot? = nil,
+        targetFPS: Int = 60
     ) {
         self.playback = playback
         self.audio = audio
@@ -218,5 +226,9 @@ public struct VisualizerFrameState: Sendable {
         self.typography = typography
         self.backgroundMode = backgroundMode
         self.safeArea = safeArea
+        self.showRomanization = showRomanization
+        self.showDiagnosticsHUD = showDiagnosticsHUD
+        self.diagnostics = diagnostics
+        self.targetFPS = min(120, max(0, targetFPS))
     }
 }
