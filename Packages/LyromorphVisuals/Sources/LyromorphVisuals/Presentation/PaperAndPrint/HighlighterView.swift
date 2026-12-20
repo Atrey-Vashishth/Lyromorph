@@ -47,12 +47,13 @@ struct HighlighterView: View {
     }
 
     private var fontSize: CGFloat {
-        min(46, max(18, frame.viewport.height / 11))
+        let base = min(46, max(18, frame.viewport.height / 11))
+        return min(max(14, frame.viewport.height * 0.18), TypographyResolver.scaled(base, settings: frame.typography))
     }
 
     private func highlightedWord(_ word: PresentationWord) -> some View {
         Text(word.text)
-            .font(.system(size: fontSize, weight: .medium, design: .serif))
+            .font(TypographyResolver.fittedFont(points: fontSize, weight: .medium, choice: frame.typography.font))
             .foregroundStyle(Color(white: 0.12))
             .background(alignment: .leading) {
                 GeometryReader { geometry in

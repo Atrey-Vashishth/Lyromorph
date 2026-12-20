@@ -5,6 +5,7 @@ import SwiftUI
 import LyromorphCore
 import LyromorphMusicBridge
 import LyromorphLyrics
+import LyromorphVisuals
 
 @MainActor
 final class PlayerPresentationTests: XCTestCase {
@@ -414,6 +415,73 @@ final class PlayerPresentationTests: XCTestCase {
         XCTAssertNotNil(ImageRenderer(content: lyricStage.frame(width: 900, height: 650)).cgImage)
         XCTAssertEqual(model.settings.selectedTheme, .styleGlide)
         await model.stop()
+    }
+
+    func testSettingsPanelPresentsTriggersPreviewAndResetsColorOverrides() async throws {
+        _ = NSApplication.shared
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = AppModel(
+            defaults: Self.isolatedDefaults(prefix: "LyromorphVisualPanelTests"),
+            legacyDefaults: Self.isolatedDefaults(prefix: "LuminaVisualPanelTests"),
+            cacheDirectory: root.appending(path: "Lyromorph/Cache", directoryHint: .isDirectory),
+            legacyCacheDirectory: root.appending(path: "Lumina/Cache", directoryHint: .isDirectory)
+        )
+        defer { model.controlWindow.window?.close() }
+
+        model.settings.autoSyncColors = false
+        model.settings.lyricTextOverride = LyromorphCore.RGBColor(red: 1, green: 0.2, blue: 0.2)
+        model.settings.highlightOverride = LyromorphCore.RGBColor(red: 0.2, green: 1, blue: 0.2)
+        model.settings.secondaryTextOverride = LyromorphCore.RGBColor(red: 0.2, green: 0.2, blue: 1)
+
+        model.presentGlowSettings()
+        XCTAssertTrue(model.showingGlowSettings)
+
+        @MainActor
+        final class PreviewTriggerBox {
+            var state = PlayerPresentationState(mode: .card)
+        }
+        let trigger = PreviewTriggerBox()
+        let panel = VisualSettingsPanel(
+            settings: Binding(get: { model.settings }, set: { model.settings = $0 }),
+            onTestLyrics: { Task { @MainActor in trigger.state.startPreview() } },
+            onAdvancedSettings: {}
+        )
+        XCTAssertNotNil(ImageRenderer(content: panel.frame(width: 340, height: 640)).cgImage)
+
+        VisualSettingsPanel.resetColors(in: &model.settings)
+        XCTAssertTrue(model.settings.autoSyncColors)
+        XCTAssertNil(model.settings.lyricTextOverride)
+        XCTAssertNil(model.settings.highlightOverride)
+        XCTAssertNil(model.settings.secondaryTextOverride)
+
+        panel.onTestLyrics()
+        await Task.yield()
+        XCTAssertTrue(trigger.state.isPreviewing)
+    }
+
+    func testRequestingTestLyricsFromSettingsSignalsPreviewAndPreservesLiveState() {
+        _ = NSApplication.shared
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = AppModel(
+            defaults: Self.isolatedDefaults(prefix: "LyromorphTestLyricsRequestTests"),
+            legacyDefaults: Self.isolatedDefaults(prefix: "LuminaTestLyricsRequestTests"),
+            cacheDirectory: root.appending(path: "Lyromorph/Cache", directoryHint: .isDirectory),
+            legacyCacheDirectory: root.appending(path: "Lumina/Cache", directoryHint: .isDirectory)
+        )
+        defer { model.controlWindow.window?.close() }
+
+        let beforePlayback = model.frameState.playback
+        let beforeLyrics = model.frameState.lyrics
+        let beforeID = model.testLyricsRequestID
+
+        model.requestTestLyricsPreview()
+
+        XCTAssertEqual(model.testLyricsRequestID, beforeID + 1)
+        XCTAssertEqual(model.controlWindow.window?.isVisible, true)
+        XCTAssertEqual(model.frameState.playback, beforePlayback)
+        XCTAssertEqual(model.frameState.lyrics, beforeLyrics)
     }
 
     private struct HostedKeyboardPlayer {

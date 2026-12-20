@@ -23,12 +23,12 @@ struct ConstellationView: View {
                         viewport: frame.viewport
                     )
                     Text(word.text)
-                        .foregroundStyle(index == visibleWords.last ? frame.palette.accent.swiftUIColor : .white)
+                        .foregroundStyle(index == visibleWords.last ? frame.palette.highlight.swiftUIColor : .white)
                         .opacity(frame.allowsAmbientMotion ? 0.5 + word.revealProgress * 0.5 : 1)
                         .offset(x: orbit.x, y: orbit.y)
                 }
             }
-            .font(.system(size: fontSize, weight: .medium, design: .rounded))
+            .font(TypographyResolver.fittedFont(points: fontSize, weight: .medium, choice: frame.typography.font))
             .lineLimit(1)
             .minimumScaleFactor(0.2)
             .frame(maxWidth: frame.viewport.width * 0.8)
@@ -43,7 +43,8 @@ struct ConstellationView: View {
             viewport: frame.viewport,
             characterCount: characterCount,
             widthFactor: 1.5,
-            maximum: 58
+            maximum: 58,
+            typography: frame.typography
         )
     }
 

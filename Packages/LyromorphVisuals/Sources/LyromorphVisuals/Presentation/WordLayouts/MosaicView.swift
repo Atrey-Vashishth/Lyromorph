@@ -20,7 +20,7 @@ struct MosaicView: View {
                     .offset(y: frame.allowsAmbientMotion ? shift(for: index) : 0)
             }
         }
-        .font(.system(size: fontSize, weight: .semibold, design: .rounded))
+        .font(TypographyResolver.fittedFont(points: fontSize, weight: .semibold, choice: frame.typography.font))
         .foregroundStyle(.white)
         .lineLimit(1)
         .minimumScaleFactor(0.3)
@@ -43,7 +43,8 @@ struct MosaicView: View {
             viewport: frame.viewport,
             characterCount: characterCount,
             widthFactor: 1.8,
-            maximum: 40
+            maximum: 40,
+            typography: frame.typography
         )
     }
 

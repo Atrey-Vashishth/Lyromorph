@@ -9,7 +9,6 @@ public enum SyntheticLyricsPreview {
         viewport: ViewportSize,
         typography: TypographySettings
     ) -> VisualizerFrameState {
-        _ = typography
         let position = normalizedPosition(position)
         let track = TrackMetadata(
             persistentID: "synthetic-lyrics-preview",
@@ -31,7 +30,8 @@ public enum SyntheticLyricsPreview {
             palette: palette,
             edgeGlow: EdgeGlowConfig(isEnabled: false),
             viewport: viewport,
-            showsClock: false
+            showsClock: false,
+            typography: typography
         )
     }
 

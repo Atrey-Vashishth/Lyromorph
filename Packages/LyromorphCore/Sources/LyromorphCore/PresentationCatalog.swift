@@ -18,17 +18,22 @@ extension VisualizerThemeKind {
         switch self {
         case .constellation, .kineticTypography, .messagesMap, .minimalCanvas:
             nil
-        case .styleShip, .styleVisual, .styleScatter, .styleReel, .styleMosaic, .styleSlant:
+        case .styleShip, .styleVisual, .styleScatter, .styleReel, .styleMosaic, .styleSlant,
+             .styleStrip, .styleBranches, .styleHalo:
             .wordLayouts
         case .styleElastic, .styleStomp, .styleWarp, .styleRecoil, .styleFlex:
             .stretchAndImpact
-        case .styleFisheye, .styleFisheyeVisual, .styleGlide, .styleIris, .styleFollowFocus, .styleConstellation:
+        case .styleFisheye, .styleFisheyeVisual, .styleGlide, .styleIris, .styleFollowFocus, .styleConstellation,
+             .styleReticle:
             .cameraAndLens
-        case .styleEcho, .stylePrism, .styleHinge, .styleTorque, .styleRush:
+        case .styleEcho, .stylePrism, .styleHinge, .styleTorque, .styleRush,
+             .styleCodestyle, .styleCodestyleVisual:
             .layersAndDepth
         case .styleBroadside, .styleTypeset, .styleClippings, .styleSilverType, .styleHighlighter:
             .paperAndPrint
-        case .stylePortal, .styleStoryboard, .styleScript, .styleCutscene:
+        case .stylePortal, .styleStoryboard, .styleScript, .styleCutscene,
+             .styleNativeDesign, .styleNativeDesignNotes, .styleNativeDesignMail,
+             .styleNativeDesignNotifications, .styleAmbientLockScreen:
             .interfacesAndScenes
         }
     }

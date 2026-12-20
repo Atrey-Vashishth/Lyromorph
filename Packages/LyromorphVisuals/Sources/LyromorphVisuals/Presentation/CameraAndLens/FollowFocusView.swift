@@ -9,13 +9,13 @@ struct FollowFocusView: View {
             ForEach(visibleWords, id: \.self) { index in
                 let word = frame.words[index]
                 Text(word.text)
-                    .foregroundStyle(index == visibleWords.last ? frame.palette.accent.swiftUIColor : .white)
+                    .foregroundStyle(index == visibleWords.last ? frame.palette.highlight.swiftUIColor : .white)
                     .opacity(frame.allowsAmbientMotion ? 0.55 + word.revealProgress * 0.45 : 1)
                     .scaleEffect(frame.allowsAmbientMotion ? CameraLensEngine.focusScale(progress: word.revealProgress) : 1)
                     .blur(radius: frame.allowsAmbientMotion ? (1 - word.revealProgress) * 4 : 0)
             }
         }
-        .font(.system(size: fontSize, weight: .semibold, design: .rounded))
+        .font(TypographyResolver.fittedFont(points: fontSize, weight: .semibold, choice: frame.typography.font))
         .lineLimit(1)
         .minimumScaleFactor(0.2)
         .offset(y: frame.allowsAmbientMotion ? travel : 0)
@@ -44,7 +44,8 @@ struct FollowFocusView: View {
             viewport: frame.viewport,
             characterCount: characterCount,
             widthFactor: 1.55,
-            maximum: 62
+            maximum: 62,
+            typography: frame.typography
         )
     }
 }

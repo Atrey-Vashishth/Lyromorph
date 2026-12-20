@@ -17,6 +17,12 @@ enum PresentationRenderer {
             MosaicView(frame: frame)
         case .styleSlant:
             SlantView(frame: frame)
+        case .styleStrip:
+            StripView(frame: frame)
+        case .styleBranches:
+            BranchesView(frame: frame)
+        case .styleHalo:
+            HaloView(frame: frame)
         case .styleElastic:
             ElasticView(frame: frame)
         case .styleStomp:
@@ -39,6 +45,8 @@ enum PresentationRenderer {
             FollowFocusView(frame: frame)
         case .styleConstellation:
             ConstellationView(frame: frame)
+        case .styleReticle:
+            ReticleView(frame: frame)
         case .styleEcho:
             EchoView(frame: frame)
         case .stylePrism:
@@ -49,6 +57,10 @@ enum PresentationRenderer {
             TorqueView(frame: frame)
         case .styleRush:
             RushView(frame: frame)
+        case .styleCodestyle:
+            CodestyleView(frame: frame)
+        case .styleCodestyleVisual:
+            CodestyleVisualView(frame: frame)
         case .styleBroadside:
             BroadsideView(frame: frame)
         case .styleTypeset:
@@ -67,6 +79,16 @@ enum PresentationRenderer {
             ScriptView(frame: frame)
         case .styleCutscene:
             CutsceneView(frame: frame)
+        case .styleNativeDesign:
+            NativeDesignView(frame: frame)
+        case .styleNativeDesignNotes:
+            NotesStyleView(frame: frame)
+        case .styleNativeDesignMail:
+            MailStyleView(frame: frame)
+        case .styleNativeDesignNotifications:
+            NotificationsStyleView(frame: frame)
+        case .styleAmbientLockScreen:
+            AmbientLockScreenView(frame: frame)
         }
     }
 }

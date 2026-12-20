@@ -8,7 +8,7 @@ struct StoryboardView: View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(indices, id: \.self) { index in
                 let isOutgoing = index.isMultiple(of: 2)
-                SceneMessageBubble(isOutgoing: isOutgoing, palette: frame.palette) {
+                SceneMessageBubble(isOutgoing: isOutgoing, palette: frame.palette, typography: frame.typography) {
                     text(for: index)
                 }
                 .frame(maxWidth: .infinity, alignment: isOutgoing ? .trailing : .leading)

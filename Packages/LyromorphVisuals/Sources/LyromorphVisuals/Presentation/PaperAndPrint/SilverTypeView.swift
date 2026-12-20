@@ -32,7 +32,7 @@ struct SilverTypeView: View {
                         .opacity(frame.allowsAmbientMotion ? 0.45 + word.revealProgress * 0.55 : 1)
                 }
             }
-            .font(.system(size: fontSize, weight: .black, design: .serif))
+            .font(TypographyResolver.fittedFont(points: fontSize, weight: .black, choice: frame.typography.font))
             .lineLimit(1)
             .minimumScaleFactor(0.2)
             .frame(maxWidth: frame.viewport.width * 0.88, maxHeight: frame.viewport.height * 0.82)
@@ -50,7 +50,8 @@ struct SilverTypeView: View {
             viewport: frame.viewport,
             characterCount: characterCount,
             widthFactor: 1.55,
-            maximum: 64
+            maximum: 64,
+            typography: frame.typography
         )
     }
 }

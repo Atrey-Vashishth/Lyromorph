@@ -2,17 +2,17 @@ import XCTest
 @testable import LyromorphCore
 
 final class PresentationCatalogTests: XCTestCase {
-    func testCatalogHasFourClassicAndThirtyOneNewStyles() {
-        XCTAssertEqual(VisualizerThemeKind.allCases.count, 35)
-        XCTAssertEqual(Set(VisualizerThemeKind.allCases.map(\.rawValue)).count, 35)
+    func testCatalogHasFourClassicAndFortyTwoNewStyles() {
+        XCTAssertEqual(VisualizerThemeKind.allCases.count, 46)
+        XCTAssertEqual(Set(VisualizerThemeKind.allCases.map(\.rawValue)).count, 46)
         XCTAssertEqual(PresentationCatalog.classicThemes.count, 4)
-        XCTAssertEqual(PresentationCatalog.newThemes.count, 31)
-        XCTAssertEqual(PresentationCatalog.newThemes.map(\.family).filter { $0 == .wordLayouts }.count, 6)
+        XCTAssertEqual(PresentationCatalog.newThemes.count, 42)
+        XCTAssertEqual(PresentationCatalog.newThemes.map(\.family).filter { $0 == .wordLayouts }.count, 9)
         XCTAssertEqual(PresentationCatalog.newThemes.map(\.family).filter { $0 == .stretchAndImpact }.count, 5)
-        XCTAssertEqual(PresentationCatalog.newThemes.map(\.family).filter { $0 == .cameraAndLens }.count, 6)
-        XCTAssertEqual(PresentationCatalog.newThemes.map(\.family).filter { $0 == .layersAndDepth }.count, 5)
+        XCTAssertEqual(PresentationCatalog.newThemes.map(\.family).filter { $0 == .cameraAndLens }.count, 7)
+        XCTAssertEqual(PresentationCatalog.newThemes.map(\.family).filter { $0 == .layersAndDepth }.count, 7)
         XCTAssertEqual(PresentationCatalog.newThemes.map(\.family).filter { $0 == .paperAndPrint }.count, 5)
-        XCTAssertEqual(PresentationCatalog.newThemes.map(\.family).filter { $0 == .interfacesAndScenes }.count, 4)
+        XCTAssertEqual(PresentationCatalog.newThemes.map(\.family).filter { $0 == .interfacesAndScenes }.count, 9)
         XCTAssertNotEqual(VisualizerThemeKind.constellation, .styleConstellation)
     }
 
@@ -25,11 +25,16 @@ final class PresentationCatalogTests: XCTestCase {
             PresentationCatalog.availableSections.flatMap(\.themes),
             PresentationCatalog.classicThemes + [
                 .styleShip, .styleVisual, .styleScatter, .styleReel, .styleMosaic, .styleSlant,
+                .styleStrip, .styleBranches, .styleHalo,
                 .styleElastic, .styleStomp, .styleWarp, .styleRecoil, .styleFlex,
                 .styleFisheye, .styleFisheyeVisual, .styleGlide, .styleIris, .styleFollowFocus, .styleConstellation,
+                .styleReticle,
                 .styleEcho, .stylePrism, .styleHinge, .styleTorque, .styleRush,
+                .styleCodestyle, .styleCodestyleVisual,
                 .styleBroadside, .styleTypeset, .styleClippings, .styleSilverType, .styleHighlighter,
-                .stylePortal, .styleStoryboard, .styleScript, .styleCutscene
+                .stylePortal, .styleStoryboard, .styleScript, .styleCutscene,
+                .styleNativeDesign, .styleNativeDesignNotes, .styleNativeDesignMail,
+                .styleNativeDesignNotifications, .styleAmbientLockScreen
             ]
         )
     }
@@ -40,11 +45,16 @@ final class PresentationCatalogTests: XCTestCase {
         ])
         XCTAssertEqual(PresentationCatalog.newThemes, [
             .styleShip, .styleVisual, .styleScatter, .styleReel, .styleMosaic, .styleSlant,
+            .styleStrip, .styleBranches, .styleHalo,
             .styleElastic, .styleStomp, .styleWarp, .styleRecoil, .styleFlex,
             .styleFisheye, .styleFisheyeVisual, .styleGlide, .styleIris, .styleFollowFocus, .styleConstellation,
+            .styleReticle,
             .styleEcho, .stylePrism, .styleHinge, .styleTorque, .styleRush,
+            .styleCodestyle, .styleCodestyleVisual,
             .styleBroadside, .styleTypeset, .styleClippings, .styleSilverType, .styleHighlighter,
-            .stylePortal, .styleStoryboard, .styleScript, .styleCutscene
+            .stylePortal, .styleStoryboard, .styleScript, .styleCutscene,
+            .styleNativeDesign, .styleNativeDesignNotes, .styleNativeDesignMail,
+            .styleNativeDesignNotifications, .styleAmbientLockScreen
         ])
         XCTAssertEqual(PresentationCatalog.allSections.map(\.id), [
             "classic", "wordLayouts", "stretchAndImpact", "cameraAndLens",

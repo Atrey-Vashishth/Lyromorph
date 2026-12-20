@@ -21,7 +21,7 @@ struct TorqueView: View {
                 )
                 .rotationEffect(.degrees(frame.allowsAmbientMotion ? 5 : 0))
         }
-        .font(.system(size: fontSize, weight: .heavy, design: .rounded))
+        .font(TypographyResolver.fittedFont(points: fontSize, weight: .heavy, choice: frame.typography.font))
         .lineLimit(1)
         .minimumScaleFactor(0.2)
         .frame(maxWidth: frame.viewport.width * 0.84, maxHeight: frame.viewport.height * 0.82)
@@ -45,7 +45,8 @@ struct TorqueView: View {
             viewport: frame.viewport,
             characterCount: characterCount,
             widthFactor: 1.5,
-            maximum: 62
+            maximum: 62,
+            typography: frame.typography
         )
     }
 

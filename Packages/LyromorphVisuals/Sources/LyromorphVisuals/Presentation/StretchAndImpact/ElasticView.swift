@@ -13,7 +13,7 @@ struct ElasticView: View {
                     .scaleEffect(frame.allowsAmbientMotion ? StretchImpactEngine.elasticScale(progress: word.revealProgress) : 1)
             }
         }
-        .font(.system(size: fontSize, weight: .heavy, design: .rounded))
+        .font(TypographyResolver.fittedFont(points: fontSize, weight: .heavy, choice: frame.typography.font))
         .foregroundStyle(.white)
         .lineLimit(1)
         .minimumScaleFactor(0.2)
@@ -29,7 +29,8 @@ struct ElasticView: View {
             characterCount: characterCount,
             widthFactor: 1.55,
             maximum: 64,
-            verticalScale: 1.35
+            verticalScale: 1.35,
+            typography: frame.typography
         )
     }
 }

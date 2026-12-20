@@ -12,7 +12,7 @@ struct GlideView: View {
                     .opacity(frame.allowsAmbientMotion ? 0.3 + word.revealProgress * 0.7 : 1)
             }
         }
-        .font(.system(size: fontSize, weight: .medium, design: .rounded))
+        .font(TypographyResolver.fittedFont(points: fontSize, weight: .medium, choice: frame.typography.font))
         .foregroundStyle(.white)
         .lineLimit(1)
         .minimumScaleFactor(0.2)
@@ -45,7 +45,8 @@ struct GlideView: View {
             viewport: frame.viewport,
             characterCount: characterCount,
             widthFactor: 1.6,
-            maximum: 64
+            maximum: 64,
+            typography: frame.typography
         )
     }
 }

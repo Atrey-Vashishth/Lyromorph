@@ -18,6 +18,7 @@ public final class VDSPAudioAnalyzer: @unchecked Sendable {
     private var smoothedTreble: Float = 0
     private var smoothedRMS: Float = 0
     private var onsetEnvelope: Float = 0
+    private var smoothedSpectrum: [Float] = Array(repeating: 0, count: AudioEnergySnapshot.spectrumBandCount)
 
     public init(frameCount: Int = 1_024) {
         precondition(frameCount >= 4 && frameCount.nonzeroBitCount == 1)
@@ -72,6 +73,7 @@ public final class VDSPAudioAnalyzer: @unchecked Sendable {
         smoothedTreble = smooth(smoothedTreble, target: treble)
         smoothedRMS = smooth(smoothedRMS, target: min(1, rms * 1.414_213_56))
         onsetEnvelope = max(min(1, instantOnset * 12), onsetEnvelope * 0.65)
+        updateSpectrumBands(sampleRate: sampleRate)
 
         return AudioEnergySnapshot(
             bass: smoothedBass,
@@ -80,7 +82,8 @@ public final class VDSPAudioAnalyzer: @unchecked Sendable {
             rms: smoothedRMS,
             onsetPulse: onsetEnvelope,
             isFallbackAmbient: false,
-            sampledAt: sampledAt
+            sampledAt: sampledAt,
+            spectrumBands: smoothedSpectrum
         )
     }
 
@@ -128,6 +131,32 @@ public final class VDSPAudioAnalyzer: @unchecked Sendable {
         return flux / Float(frameCount * 16)
     }
 
+    private func updateSpectrumBands(sampleRate: Double) {
+        let bandCount = AudioEnergySnapshot.spectrumBandCount
+        let minFreq = 20.0
+        let maxFreq = 12_000.0
+        let ratio = maxFreq / minFreq
+        let binWidth = sampleRate / Double(frameCount)
+        for index in 0..<bandCount {
+            let lower = minFreq * pow(ratio, Double(index) / Double(bandCount))
+            let upper = minFreq * pow(ratio, Double(index + 1) / Double(bandCount))
+            var first = max(1, Int((lower / binWidth).rounded(.up)))
+            var last = min(halfCount - 1, Int((upper / binWidth).rounded(.down)))
+            if first > last {
+                let center = sqrt(lower * upper)
+                let nearest = max(1, min(halfCount - 1, Int((center / binWidth).rounded())))
+                first = nearest
+                last = nearest
+            }
+            var power: Float = 0
+            magnitudes.withUnsafeBufferPointer { buffer in
+                vDSP_svesq(buffer.baseAddress! + first, 1, &power, vDSP_Length(last - first + 1))
+            }
+            let normalized = min(1, (sqrt(power) / Float(frameCount)) * 5)
+            smoothedSpectrum[index] = smooth(smoothedSpectrum[index], target: normalized)
+        }
+    }
+
     private func smooth(_ current: Float, target: Float) -> Float {
         let coefficient: Float = target > current ? 0.35 : 0.08
         return current + (target - current) * coefficient
@@ -143,6 +172,12 @@ public struct AmbientFallbackGenerator: Sendable {
         phase += max(0, elapsed) * 0.85
         let breath = 0.5 + 0.5 * sin(phase)
         let harmonic = 0.5 + 0.5 * sin(phase * 0.47 + 1.2)
+        let bands = (0..<AudioEnergySnapshot.spectrumBandCount).map { index -> Float in
+            let u = Double(index) / Double(AudioEnergySnapshot.spectrumBandCount - 1)
+            let tilt = 1.0 - 0.65 * u
+            let ripple = 0.5 + 0.5 * sin(phase * 0.9 - u * 4.2)
+            return Float(min(1, max(0, (0.06 + 0.28 * ripple * breath) * tilt)))
+        }
         return AudioEnergySnapshot(
             bass: Float(0.16 + 0.28 * breath),
             mid: Float(0.08 + 0.18 * harmonic),
@@ -150,7 +185,8 @@ public struct AmbientFallbackGenerator: Sendable {
             rms: Float(0.12 + 0.2 * breath),
             onsetPulse: 0,
             isFallbackAmbient: true,
-            sampledAt: time
+            sampledAt: time,
+            spectrumBands: bands
         )
     }
 }

@@ -14,6 +14,8 @@ import LyromorphVisuals
 final class AppModel {
     @ObservationIgnored let musicCoordinator: MusicPlaybackCoordinator
     @ObservationIgnored let audioEngine: AudioAnalysisEngine
+    @ObservationIgnored let displaySleep: DisplaySleepController
+    @ObservationIgnored let updateChecker: UpdateChecker
     @ObservationIgnored private let cache: DiskTrackCacheStore
     @ObservationIgnored private let secrets: KeychainSecretsStore
     @ObservationIgnored private var pipeline: TrackPipeline
@@ -29,7 +31,8 @@ final class AppModel {
         didSet {
             persistSettings()
             if oldValue.appleTTMLProviderEnabled != settings.appleTTMLProviderEnabled ||
-                oldValue.llmEnrichmentEnabled != settings.llmEnrichmentEnabled {
+                oldValue.llmEnrichmentEnabled != settings.llmEnrichmentEnabled ||
+                oldValue.contextualLocationCardsEnabled != settings.contextualLocationCardsEnabled {
                 rebuildProviders()
             }
             if oldValue.showDockIcon != settings.showDockIcon {
@@ -38,6 +41,25 @@ final class AppModel {
             if oldValue.globalShortcut != settings.globalShortcut {
                 globalShortcut.update(shortcut: settings.globalShortcut) { [weak self] in
                     self?.toggleDedicatedDisplay()
+                }
+            }
+            if oldValue.keepAwakeDuringPlayback != settings.keepAwakeDuringPlayback {
+                updateDisplaySleepAssertion()
+            }
+            if lifecycle == .screensaverActive,
+               !settings.screensaverPlayerEnabled,
+               !settings.showsClock {
+                displays.dismissScreensaver()
+            }
+            if oldValue.nonLockscreenVisibility != settings.nonLockscreenVisibility {
+                handleNonLockscreenVisibilityChange(enabled: settings.nonLockscreenVisibility)
+            }
+            if oldValue.backdropMode != settings.backdropMode {
+                let synced: BackgroundMode = settings.backdropMode == .pureBlack
+                    ? .pureBlack
+                    : (settings.backgroundMode == .pureBlack ? .ambientMesh : settings.backgroundMode)
+                if settings.backgroundMode != synced {
+                    settings.backgroundMode = synced
                 }
             }
         }
@@ -55,6 +77,11 @@ final class AppModel {
     var systemReduceMotion = false
     var showingOnboarding = false
     var showingGlowSettings = false
+    var showingLicense = false
+    var showingUpdateCheck = false
+    private(set) var testLyricsRequestID = 0
+    private(set) var isCheckingForUpdates = false
+    private(set) var updateCheckResult: UpdateCheckResult?
     private(set) var isFavoriteWritePending = false
 
     @ObservationIgnored private(set) var hasStarted = false
@@ -62,6 +89,8 @@ final class AppModel {
     @ObservationIgnored private var playbackTask: Task<Void, Never>?
     @ObservationIgnored private var audioTask: Task<Void, Never>?
     @ObservationIgnored private var pipelineTask: Task<Void, Never>?
+    @ObservationIgnored private var terminateObserver: (any NSObjectProtocol)?
+    @ObservationIgnored private var hadActiveDedicatedBeforeVisibilityHide = false
     @ObservationIgnored private var currentTrackID: String?
     @ObservationIgnored private var currentArtworkData: Data?
     @ObservationIgnored private var paletteAnimation: PaletteInterpolator?
@@ -73,11 +102,15 @@ final class AppModel {
         legacyDefaults: UserDefaults? = UserDefaults(suiteName: "com.lumina.music"),
         musicCoordinator: MusicPlaybackCoordinator? = nil,
         cacheDirectory: URL? = nil,
-        legacyCacheDirectory: URL? = nil
+        legacyCacheDirectory: URL? = nil,
+        displaySleep: DisplaySleepController? = nil,
+        updateChecker: UpdateChecker = UpdateChecker()
     ) {
         self.defaults = defaults
         self.musicCoordinator = musicCoordinator ?? MusicPlaybackCoordinator()
         self.audioEngine = AudioAnalysisEngine()
+        self.displaySleep = displaySleep ?? DisplaySleepController()
+        self.updateChecker = updateChecker
         let cache = DiskTrackCacheStore(directory: cacheDirectory, legacyDirectory: legacyCacheDirectory)
         self.cache = cache
         self.secrets = KeychainSecretsStore()
@@ -91,7 +124,8 @@ final class AppModel {
             audio: .zero,
             edgeGlow: loadedSettings.edgeGlow,
             viewport: ViewportSize(width: 1_440, height: 900),
-            showsClock: loadedSettings.showsClock
+            showsClock: loadedSettings.showsClock,
+            typography: loadedSettings.typography
         )
         let completedOnboarding = defaults.bool(forKey: "hasCompletedOnboarding") || (legacyDefaults?.bool(forKey: "hasCompletedOnboarding") ?? false)
         self.showingOnboarding = !completedOnboarding
@@ -117,6 +151,19 @@ final class AppModel {
             self?.toggleDedicatedDisplay()
         }
         idleScreensaver.start()
+        if terminateObserver == nil {
+            terminateObserver = NotificationCenter.default.addObserver(
+                forName: NSApplication.willTerminateNotification,
+                object: nil,
+                queue: nil
+            ) { [weak self] _ in
+                if Thread.isMainThread {
+                    MainActor.assumeIsolated { self?.displaySleep.stop() }
+                } else {
+                    Task { @MainActor in self?.displaySleep.stop() }
+                }
+            }
+        }
         setVisible(false)
     }
 
@@ -131,6 +178,11 @@ final class AppModel {
         pipelineTask?.cancel()
         pipelineTask = nil
         idleScreensaver.stop()
+        if let terminateObserver {
+            NotificationCenter.default.removeObserver(terminateObserver)
+            self.terminateObserver = nil
+        }
+        displaySleep.stop()
         globalShortcut.unregister()
         await pipeline.stop()
         await musicCoordinator.stop()
@@ -141,14 +193,25 @@ final class AppModel {
         state.viewport = ViewportSize(width: size.width, height: size.height)
         state.edgeGlow = settings.edgeGlow
         state.showsClock = settings.showsClock
+        state.typography = settings.typography
+        state.backgroundMode = settings.backgroundMode
         let allowsMotion = MotionPolicy.allowsAmbientMotion(
             systemReducedMotion: systemReduceMotion,
             userPaused: settings.ambientMotionPaused
         )
         state.allowsAmbientMotion = allowsMotion
+        let basePalette: ColorPalette
         if let paletteAnimation {
-            state.palette = paletteAnimation.palette(at: CACurrentMediaTime(), allowsMotion: allowsMotion)
+            basePalette = paletteAnimation.palette(at: CACurrentMediaTime(), allowsMotion: allowsMotion)
+        } else {
+            basePalette = state.palette
         }
+        state.palette = basePalette.applyingOverrides(
+            autoSync: settings.autoSyncColors,
+            lyricText: settings.lyricTextOverride,
+            highlight: settings.highlightOverride,
+            secondaryText: settings.secondaryTextOverride
+        )
         return state
     }
 
@@ -163,9 +226,103 @@ final class AppModel {
         }
     }
 
+    func resolvedDisplayConfiguration() -> DisplayConfiguration {
+        if let existing = settings.displayConfiguration {
+            return existing
+        }
+        let migrated = DisplayConfiguration.migrated(
+            from: settings.displayMode,
+            theme: settings.selectedTheme,
+            backgroundMode: settings.backgroundMode,
+            displays: displays.connectedDisplays()
+        )
+        return migrated
+    }
+
+    func setDisplayEnabled(_ enabled: Bool, for displayID: String) {
+        var config = resolvedDisplayConfiguration()
+        config.setEnabled(
+            enabled,
+            for: displayID,
+            defaultTheme: settings.selectedTheme,
+            defaultBackground: settings.backgroundMode
+        )
+        settings.displayConfiguration = config
+        refreshDedicatedIfActive()
+    }
+
+    func setDisplayMirrored(_ mirrored: Bool) {
+        var config = resolvedDisplayConfiguration()
+        let mainID = displays.connectedDisplays().first(where: \.isMain)?.id
+            ?? displays.connectedDisplays().first?.id
+        config.setMirrored(mirrored, mainDisplayID: mainID)
+        settings.displayConfiguration = config
+        refreshDedicatedIfActive()
+    }
+
+    func setDisplayTheme(_ theme: VisualizerThemeKind, for displayID: String) {
+        var config = resolvedDisplayConfiguration()
+        config.updateAssignment(displayID: displayID, theme: theme)
+        settings.displayConfiguration = config
+        let mainID = displays.connectedDisplays().first(where: \.isMain)?.id
+            ?? displays.connectedDisplays().first?.id
+        if config.mirrored || mainID == displayID {
+            settings.selectedTheme = theme
+        }
+        refreshDedicatedIfActive()
+    }
+
+    func setDisplayBackground(_ backgroundMode: BackgroundMode, for displayID: String) {
+        var config = resolvedDisplayConfiguration()
+        config.updateAssignment(displayID: displayID, backgroundMode: backgroundMode)
+        settings.displayConfiguration = config
+        let mainID = displays.connectedDisplays().first(where: \.isMain)?.id
+            ?? displays.connectedDisplays().first?.id
+        if config.mirrored || mainID == displayID {
+            settings.backgroundMode = backgroundMode
+            settings.backdropMode = backgroundMode == .pureBlack ? .pureBlack : .ambientCanvas
+        }
+        refreshDedicatedIfActive()
+    }
+
+    private func refreshDedicatedIfActive() {
+        switch lifecycle {
+        case .dedicatedSingle, .dedicatedSplit, .dedicatedMirrored:
+            if settings.nonLockscreenVisibility {
+                displays.showConfiguredDisplays()
+            } else {
+                hadActiveDedicatedBeforeVisibilityHide = true
+                displays.hideDedicated()
+            }
+        default:
+            break
+        }
+    }
+
+    private func handleNonLockscreenVisibilityChange(enabled: Bool) {
+        if !enabled {
+            switch lifecycle {
+            case .dedicatedSingle, .dedicatedSplit, .dedicatedMirrored:
+                hadActiveDedicatedBeforeVisibilityHide = true
+                displays.hideDedicated()
+            default:
+                break
+            }
+        } else if hadActiveDedicatedBeforeVisibilityHide {
+            hadActiveDedicatedBeforeVisibilityHide = false
+            displays.showConfiguredDisplays()
+        }
+    }
+
     func selectDisplayMode(_ mode: DisplayMode) {
         guard settings.displayMode != mode else { return }
         settings.displayMode = mode
+        settings.displayConfiguration = DisplayConfiguration.migrated(
+            from: mode,
+            theme: settings.selectedTheme,
+            backgroundMode: settings.backgroundMode,
+            displays: displays.connectedDisplays()
+        )
         switch lifecycle {
         case .dedicatedSingle, .dedicatedSplit, .dedicatedMirrored:
             showDedicated(mode)
@@ -175,8 +332,8 @@ final class AppModel {
     }
 
     func showDedicated(_ mode: DisplayMode? = nil) {
-        if let mode { settings.displayMode = mode }
-        displays.showDedicated(mode: settings.displayMode)
+        guard settings.nonLockscreenVisibility else { return }
+        displays.showDedicated(mode: mode)
     }
 
     func hideDedicated() {
@@ -192,12 +349,22 @@ final class AppModel {
     }
 
     func activateScreensaver() {
+        guard settings.screensaverPlayerEnabled || settings.showsClock else { return }
         displays.activateScreensaver()
     }
 
     func setLifecycle(_ state: WindowLifecycleState) {
         lifecycle = state
         setVisible(state != .menuBarIdle)
+        updateDisplaySleepAssertion()
+    }
+
+    func updateDisplaySleepAssertion() {
+        displaySleep.update(
+            isPlaying: isPlaying,
+            keepAwake: settings.keepAwakeDuringPlayback,
+            screensaverVisible: lifecycle == .screensaverActive
+        )
     }
 
     func transportActions() -> TransportActions {
@@ -276,7 +443,14 @@ final class AppModel {
         controlWindow.show()
     }
 
+    func requestTestLyricsPreview() {
+        testLyricsRequestID += 1
+        presentControlWindow()
+    }
+
     func presentOnboarding() {
+        showingLicense = false
+        showingUpdateCheck = false
         showingOnboarding = true
         presentControlWindow()
     }
@@ -284,6 +458,28 @@ final class AppModel {
     func presentGlowSettings() {
         showingGlowSettings = true
         presentControlWindow()
+    }
+
+    func presentLicense() {
+        showingOnboarding = false
+        showingUpdateCheck = false
+        showingLicense = true
+        presentControlWindow()
+    }
+
+    func presentUpdateCheck() {
+        showingOnboarding = false
+        showingLicense = false
+        showingUpdateCheck = true
+        presentControlWindow()
+        Task { await checkForUpdates() }
+    }
+
+    func checkForUpdates() async {
+        guard !isCheckingForUpdates else { return }
+        isCheckingForUpdates = true
+        defer { isCheckingForUpdates = false }
+        updateCheckResult = await updateChecker.checkLatestRelease()
     }
 
     func completeOnboarding() {
@@ -430,6 +626,7 @@ final class AppModel {
         let newArtwork = resolved.track?.artworkData
         let artworkChanged = newArtwork != currentArtworkData
         if resolved != frameState.playback { frameState.playback = resolved }
+        updateDisplaySleepAssertion()
 
         if currentTrackID == trackID {
             if artworkChanged {
@@ -493,9 +690,13 @@ final class AppModel {
         let providers: [any LyricsProvider] = settings.appleTTMLProviderEnabled
             ? [AppleTTMLProvider(secrets: secrets), LRCLIBProvider()]
             : [LRCLIBProvider()]
+        let contextualSearch = settings.contextualLocationCardsEnabled
+            ? ContextualLocationSearchService(isEnabled: true)
+            : nil
+        let localRules = LocalRuleEnrichmentProvider(contextualSearch: contextualSearch)
         let enrichment: [any EnrichmentProvider] = settings.llmEnrichmentEnabled
-            ? [LLMEnrichmentProvider(secrets: secrets), LocalRuleEnrichmentProvider()]
-            : [LocalRuleEnrichmentProvider()]
+            ? [LLMEnrichmentProvider(secrets: secrets), localRules]
+            : [localRules]
         lyricsCoordinator = LyricsCoordinator(providers: providers)
         pipelineTask?.cancel()
         pipelineTask = nil

@@ -7,6 +7,9 @@ enum PresentationRoute: String, Equatable, Sendable, CaseIterable {
     case styleReel
     case styleMosaic
     case styleSlant
+    case styleStrip
+    case styleBranches
+    case styleHalo
 
     case styleElastic
     case styleStomp
@@ -20,12 +23,15 @@ enum PresentationRoute: String, Equatable, Sendable, CaseIterable {
     case styleIris
     case styleFollowFocus
     case styleConstellation
+    case styleReticle
 
     case styleEcho
     case stylePrism
     case styleHinge
     case styleTorque
     case styleRush
+    case styleCodestyle
+    case styleCodestyleVisual
 
     case styleBroadside
     case styleTypeset
@@ -37,6 +43,11 @@ enum PresentationRoute: String, Equatable, Sendable, CaseIterable {
     case styleStoryboard
     case styleScript
     case styleCutscene
+    case styleNativeDesign
+    case styleNativeDesignNotes
+    case styleNativeDesignMail
+    case styleNativeDesignNotifications
+    case styleAmbientLockScreen
 
     init?(style: VisualizerThemeKind) {
         guard style.family != nil else { return nil }

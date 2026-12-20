@@ -7,9 +7,12 @@ public enum ScreensaverPolicy {
         idleTime: TimeInterval,
         timeout: TimeInterval,
         isPlaying: Bool,
-        allowPaused: Bool
+        allowPaused: Bool,
+        playerEnabled: Bool = true,
+        showsClock: Bool = true
     ) -> Bool {
-        idleTime >= timeout && (isPlaying || allowPaused)
+        guard playerEnabled || showsClock else { return false }
+        return idleTime >= timeout && (isPlaying || allowPaused)
     }
 
     public static func shouldDismiss(mouseDelta: Double) -> Bool {
@@ -20,7 +23,24 @@ public enum ScreensaverPolicy {
         isVisible && isPlaying
     }
 
-    public static func shouldPresentClockOnly(isScreensaver: Bool, isPlaying: Bool) -> Bool {
-        isScreensaver && !isPlaying
+    public static func shouldHoldDisplaySleep(
+        keepAwake: Bool,
+        isPlaying: Bool,
+        screensaverVisible: Bool
+    ) -> Bool {
+        isPlaying && (keepAwake || screensaverVisible)
+    }
+
+    public static func shouldPresentClockOnly(
+        isScreensaver: Bool,
+        isPlaying: Bool,
+        playerEnabled: Bool = true,
+        showsClock: Bool = true
+    ) -> Bool {
+        guard isScreensaver else { return false }
+        if !playerEnabled {
+            return showsClock
+        }
+        return !isPlaying
     }
 }

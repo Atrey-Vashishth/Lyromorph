@@ -24,7 +24,7 @@ struct EchoView: View {
                 }
             }
         }
-        .font(.system(size: fontSize, weight: .bold, design: .rounded))
+        .font(TypographyResolver.fittedFont(points: fontSize, weight: .bold, choice: frame.typography.font))
         .lineLimit(1)
         .minimumScaleFactor(0.2)
         .frame(maxWidth: frame.viewport.width * 0.84, maxHeight: frame.viewport.height * 0.82)
@@ -39,7 +39,8 @@ struct EchoView: View {
             viewport: frame.viewport,
             characterCount: characterCount,
             widthFactor: 1.45,
-            maximum: 58
+            maximum: 58,
+            typography: frame.typography
         )
     }
 

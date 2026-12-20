@@ -35,7 +35,11 @@ mkdir -p "$CONTENTS/MacOS" "$RESOURCES"
 cp "$BIN_DIR/Lyromorph" "$EXECUTABLE"
 cp App/Info.plist "$CONTENTS/Info.plist"
 cp App/Resources/AppIcon.png "$RESOURCES/AppIcon.png"
+cp App/Resources/LICENSE.txt "$RESOURCES/LICENSE.txt"
 ditto "$BIN_DIR/LyromorphVisuals_LyromorphVisuals.bundle" "$RESOURCES/LyromorphVisuals_LyromorphVisuals.bundle"
+if [[ -d "$BIN_DIR/Lyromorph_Lyromorph.bundle" ]]; then
+    ditto "$BIN_DIR/Lyromorph_Lyromorph.bundle" "$RESOURCES/Lyromorph_Lyromorph.bundle"
+fi
 
 plutil -replace CFBundleExecutable -string Lyromorph "$CONTENTS/Info.plist"
 plutil -replace CFBundleIdentifier -string com.lyromorph.music "$CONTENTS/Info.plist"
@@ -47,6 +51,7 @@ plutil -lint "$CONTENTS/Info.plist"
 
 test -x "$EXECUTABLE"
 test -s "$RESOURCES/AppIcon.png"
+test -s "$RESOURCES/LICENSE.txt"
 test -d "$RESOURCES/LyromorphVisuals_LyromorphVisuals.bundle"
 
 codesign --force --sign "$SIGN_IDENTITY" --options runtime --entitlements App/Lyromorph.entitlements "$APP"

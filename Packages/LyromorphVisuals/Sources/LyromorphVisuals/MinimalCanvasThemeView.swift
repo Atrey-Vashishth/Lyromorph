@@ -53,10 +53,7 @@ public struct MinimalCanvasThemeView: VisualizerTheme {
 
     public var body: some View {
         ZStack {
-            if backdropMode.wrappedValue == .ambientCanvas {
-                AmbientCanvasView(palette: state.palette, audio: state.audio, isActive: isActive, allowsMotion: state.allowsAmbientMotion)
-                    .ignoresSafeArea()
-            } else {
+            if backdropMode.wrappedValue == .pureBlack {
                 Color.black.ignoresSafeArea()
             }
             VStack(spacing: 22) {
@@ -75,7 +72,7 @@ public struct MinimalCanvasThemeView: VisualizerTheme {
                 }
                 if let caption = activeCaption {
                     Text(caption)
-                        .font(.system(size: 16, weight: .medium))
+                        .font(TypographyResolver.font(points: 16, weight: .medium, settings: state.typography))
                         .foregroundStyle(.white.opacity(0.72))
                         .lineLimit(1)
                         .transition(.opacity)

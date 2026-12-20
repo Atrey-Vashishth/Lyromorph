@@ -98,10 +98,17 @@ final class VisualPipelineTests: XCTestCase {
     }
 
     func testShaderUniformLayoutIsStable() {
-        XCTAssertEqual(MemoryLayout<EdgeGlowUniforms>.stride, 112)
+        XCTAssertEqual(MemoryLayout<EdgeGlowUniforms>.stride, 128)
         var uniforms = EdgeGlowUniforms()
         XCTAssertEqual(uniforms.colorCount, 4)
+        XCTAssertEqual(uniforms.speed, 1, accuracy: 0.0001)
+        XCTAssertEqual(uniforms.safeAreaTop, 0, accuracy: 0.0001)
+        XCTAssertEqual(uniforms.topExclusionWidth, 0, accuracy: 0.0001)
         uniforms.animationStyle = 2
+        uniforms.safeAreaTop = 64
+        uniforms.topExclusionWidth = 400
         XCTAssertEqual(uniforms.animationStyle, 2)
+        XCTAssertEqual(uniforms.safeAreaTop, 64, accuracy: 0.0001)
+        XCTAssertEqual(uniforms.topExclusionWidth, 400, accuracy: 0.0001)
     }
 }

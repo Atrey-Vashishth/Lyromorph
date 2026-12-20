@@ -10,7 +10,7 @@ struct HingeView: View {
                 let word = frame.words[index]
                 let direction = index.isMultiple(of: 2) ? 1.0 : -1.0
                 Text(word.text)
-                    .foregroundStyle(index == visibleWords.last ? frame.palette.accent.swiftUIColor : .white)
+                    .foregroundStyle(index == visibleWords.last ? frame.palette.highlight.swiftUIColor : .white)
                     .opacity(frame.allowsAmbientMotion ? 0.45 + word.revealProgress * 0.55 : 1)
                     .rotation3DEffect(
                         .degrees(frame.allowsAmbientMotion
@@ -21,7 +21,7 @@ struct HingeView: View {
                     )
             }
         }
-        .font(.system(size: fontSize, weight: .bold, design: .rounded))
+        .font(TypographyResolver.fittedFont(points: fontSize, weight: .bold, choice: frame.typography.font))
         .lineLimit(1)
         .minimumScaleFactor(0.2)
         .frame(maxWidth: frame.viewport.width * 0.86, maxHeight: frame.viewport.height * 0.82)
@@ -36,7 +36,8 @@ struct HingeView: View {
             viewport: frame.viewport,
             characterCount: characterCount,
             widthFactor: 1.5,
-            maximum: 60
+            maximum: 60,
+            typography: frame.typography
         )
     }
 }

@@ -15,8 +15,10 @@ struct PlayerView: View {
     @State private var isTransportFocused = false
     @State private var breathing = false
     @State private var focusedAuxiliaryControls: Set<PlayerControl> = []
+    @State private var handledTestLyricsRequestID = 0
     @FocusState private var playerRootFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openSettings) private var openSettings
 
     init(
         model: AppModel,
@@ -73,6 +75,15 @@ struct PlayerView: View {
             model.systemReduceMotion = reduceMotion
             isPlayerActive = true
             breathing = true
+            if model.testLyricsRequestID != handledTestLyricsRequestID {
+                handledTestLyricsRequestID = model.testLyricsRequestID
+                startPreview()
+            }
+        }
+        .onChange(of: model.testLyricsRequestID) { _, newValue in
+            guard newValue != handledTestLyricsRequestID else { return }
+            handledTestLyricsRequestID = newValue
+            startPreview()
         }
         .onDisappear {
             isPlayerActive = false
@@ -104,11 +115,27 @@ struct PlayerView: View {
         .popover(isPresented: Binding(
             get: { model.showingGlowSettings },
             set: { model.showingGlowSettings = $0 }
-        )) {
-            EdgeGlowSettingsPopover(config: Binding(
-                get: { model.settings.edgeGlow },
-                set: { model.settings.edgeGlow = $0 }
-            ))
+        ), arrowEdge: .trailing) {
+            VisualSettingsPanel(
+                settings: Binding(
+                    get: { model.settings },
+                    set: { model.settings = $0 }
+                ),
+                onTestLyrics: {
+                    Task { @MainActor in
+                        model.showingGlowSettings = false
+                        startPreview()
+                    }
+                },
+                onAdvancedSettings: {
+                    Task { @MainActor in
+                        model.showingGlowSettings = false
+                        NSApp.activate(ignoringOtherApps: true)
+                        openSettings()
+                    }
+                }
+            )
+            .frame(height: 520)
         }
     }
 
@@ -152,6 +179,12 @@ struct PlayerView: View {
             typography: model.settings.typography
         )
         state.allowsAmbientMotion = isPlayerActive && allowsMotion
+        state.palette = state.palette.applyingOverrides(
+            autoSync: model.settings.autoSyncColors,
+            lyricText: model.settings.lyricTextOverride,
+            highlight: model.settings.highlightOverride,
+            secondaryText: model.settings.secondaryTextOverride
+        )
         return ZStack {
             PlayerLyricsStage(
                 model: model,

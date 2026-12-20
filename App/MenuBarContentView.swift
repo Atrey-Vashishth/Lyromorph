@@ -3,100 +3,353 @@ import SwiftUI
 import LyromorphCore
 import LyromorphVisuals
 
+@MainActor
+struct MenuBarActions {
+    let model: AppModel
+    private let openSettingsHandler: () -> Void
+    private let openURLHandler: (URL) -> Void
+    private let quitHandler: () -> Void
+
+    init(
+        model: AppModel,
+        openSettings: @escaping () -> Void,
+        openURL: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) },
+        quit: @escaping () -> Void = { NSApplication.shared.terminate(nil) }
+    ) {
+        self.model = model
+        self.openSettingsHandler = openSettings
+        self.openURLHandler = openURL
+        self.quitHandler = quit
+    }
+
+    func openLyromorph() {
+        model.presentControlWindow()
+    }
+
+    func selectTheme(_ theme: VisualizerThemeKind) {
+        model.settings.selectedTheme = theme
+    }
+
+    func setKeepAwake(_ enabled: Bool) {
+        model.settings.keepAwakeDuringPlayback = enabled
+    }
+
+    func setScreensaverPlayerEnabled(_ enabled: Bool) {
+        model.settings.screensaverPlayerEnabled = enabled
+    }
+
+    func setNonLockscreenVisibility(_ enabled: Bool) {
+        model.settings.nonLockscreenVisibility = enabled
+    }
+
+    func setDisplayEnabled(_ enabled: Bool, for displayID: String) {
+        model.setDisplayEnabled(enabled, for: displayID)
+    }
+
+    func setDisplayMirrored(_ mirrored: Bool) {
+        model.setDisplayMirrored(mirrored)
+    }
+
+    func setDisplayTheme(_ theme: VisualizerThemeKind, for displayID: String) {
+        model.setDisplayTheme(theme, for: displayID)
+    }
+
+    func setDisplayBackground(_ mode: BackgroundMode, for displayID: String) {
+        model.setDisplayBackground(mode, for: displayID)
+    }
+
+    func selectFont(_ font: LyricFontChoice) {
+        model.settings.typography = TypographySettings(font: font, textScale: model.settings.typography.textScale)
+    }
+
+    func setTextScale(_ scale: Double) {
+        model.settings.typography = TypographySettings(font: model.settings.typography.font, textScale: scale)
+    }
+
+    func resetTextScale() {
+        VisualSettingsPanel.resetTextScale(in: &model.settings)
+    }
+
+    func setAutoSyncColors(_ enabled: Bool) {
+        model.settings.autoSyncColors = enabled
+    }
+
+    func setLyricTextOverride(_ color: LyromorphCore.RGBColor) {
+        model.settings.autoSyncColors = false
+        model.settings.lyricTextOverride = color
+    }
+
+    func setHighlightOverride(_ color: LyromorphCore.RGBColor) {
+        model.settings.autoSyncColors = false
+        model.settings.highlightOverride = color
+    }
+
+    func setSecondaryTextOverride(_ color: LyromorphCore.RGBColor) {
+        model.settings.autoSyncColors = false
+        model.settings.secondaryTextOverride = color
+    }
+
+    func resetColors() {
+        VisualSettingsPanel.resetColors(in: &model.settings)
+    }
+
+    func checkForUpdates() {
+        model.presentUpdateCheck()
+    }
+
+    func showLicense() {
+        model.presentLicense()
+    }
+
+    func openSettingsAction() {
+        NSApp.activate(ignoringOtherApps: true)
+        openSettingsHandler()
+    }
+
+    func openPermissionSetup() {
+        model.presentOnboarding()
+    }
+
+    func reportBug() {
+        openURLHandler(SupportContact.bugReportURL)
+    }
+
+    func quitApp() {
+        quitHandler()
+    }
+}
+
 struct MenuBarContentView: View {
+    static let screensaverHelpText = "Lyromorph screensaver only; not the macOS login window."
+
     let model: AppModel
     @Environment(\.openSettings) private var openSettings
-    @State private var scrubbing = PlaybackScrubbing()
+
+    private var actions: MenuBarActions {
+        MenuBarActions(
+            model: model,
+            openSettings: { openSettings() }
+        )
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Section("Now Playing") {
-                if let track = model.playback.track {
-                    Text(track.title).font(.headline).lineLimit(1)
-                    Text("\(track.artist) — \(model.playback.isPlaying ? "Playing" : "Paused")")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text("Lyromorph").font(.headline)
-                    Text("Play something in Apple Music")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                if model.playback.duration > 0 {
-                    Slider(
-                        value: Binding(
-                            get: { scrubbing.position ?? model.playback.position },
-                            set: { scrubbing.update($0) }
-                        ),
-                        in: 0...max(1, model.playback.duration),
-                        onEditingChanged: { editing in
-                            if !editing {
-                                completeScrubbing(&scrubbing) { model.transportActions().seek($0) }
-                            }
-                        }
-                    )
-                    .accessibilityLabel("Playback position")
-                    .accessibilityValue("\(formatPlaybackTime(scrubbing.position ?? model.playback.position)) of \(formatPlaybackTime(model.playback.duration))")
-                    HStack {
-                        Text(formatPlaybackTime(scrubbing.position ?? model.playback.position))
-                        Spacer()
-                        Text(formatPlaybackTime(model.playback.duration))
-                    }
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
-                }
-
-                HStack(spacing: 8) {
-                    Button("Previous", action: model.transportActions().previous)
-                        .frame(minWidth: 44, minHeight: 44)
-                    Button(model.playback.isPlaying ? "Pause" : "Play", action: model.transportActions().playPause)
-                        .frame(minWidth: 44, minHeight: 44)
-                    Button("Next", action: model.transportActions().next)
-                        .frame(minWidth: 44, minHeight: 44)
-                }
+        Group {
+            nowPlayingHeader
+            Divider()
+            Button("Open Lyromorph") { actions.openLyromorph() }
+            Button(model.lifecycle == .menuBarIdle ? "Launch Dedicated Display" : "Hide Dedicated Display") {
+                model.toggleDedicatedDisplay()
             }
+            Button("Activate Screensaver Now") { model.activateScreensaver() }
 
-            Section("Display") {
-                Picker("Theme", selection: Binding(
-                    get: { model.settings.selectedTheme },
-                    set: { model.settings.selectedTheme = $0 }
-                )) {
-                    ForEach(PresentationCatalog.availableSections, id: \.id) { section in
-                        Section(section.title) {
-                            ForEach(section.themes, id: \.self) { theme in
-                                Text(theme.displayName).tag(theme)
+            Divider()
+
+            Menu("Style") {
+                ForEach(PresentationCatalog.availableSections, id: \.id) { section in
+                    Section(section.title) {
+                        ForEach(section.themes, id: \.self) { theme in
+                            Button {
+                                actions.selectTheme(theme)
+                            } label: {
+                                if model.settings.selectedTheme == theme {
+                                    Label(theme.displayName, systemImage: "checkmark")
+                                } else {
+                                    Text(theme.displayName)
+                                }
                             }
                         }
                     }
                 }
-                Picker("Display", selection: Binding(
-                    get: { model.settings.displayMode },
-                    set: { model.selectDisplayMode($0) }
-                )) {
-                    Text("Single").tag(DisplayMode.single)
-                    Text("Mirror").tag(DisplayMode.mirrored)
-                    Text("Split").tag(DisplayMode.split)
-                }
-
-                Button("Open Lyromorph") { model.presentControlWindow() }
-                Button(model.lifecycle == .menuBarIdle ? "Launch Dedicated Display" : "Hide Dedicated Display") {
-                    model.toggleDedicatedDisplay()
-                }
-                Button("Activate Screensaver Now") { model.activateScreensaver() }
             }
 
-            Section("Support") {
-                Button("Edge Glow Settings…") { model.presentGlowSettings() }
-                Button("Permission Setup…") { model.presentOnboarding() }
-                Button("Report a Bug") { NSWorkspace.shared.open(SupportContact.bugReportURL) }
-                Button("Settings…") { openSettings() }
+            Menu("Display Mode") {
+                ForEach(DisplayMode.allCases, id: \.self) { mode in
+                    Button {
+                        model.selectDisplayMode(mode)
+                    } label: {
+                        if model.settings.displayMode == mode {
+                            Label(displayModeTitle(mode), systemImage: "checkmark")
+                        } else {
+                            Text(displayModeTitle(mode))
+                        }
+                    }
+                }
+            }
+
+            Menu("Displays") {
+                let connected = model.displays.connectedDisplays()
+                let labels = DisplayLabeler.labels(for: connected)
+                let config = model.resolvedDisplayConfiguration()
+                Toggle("Mirror Content", isOn: Binding(
+                    get: { config.mirrored },
+                    set: { actions.setDisplayMirrored($0) }
+                ))
                 Divider()
-                Button("Quit Lyromorph") { NSApplication.shared.terminate(nil) }
+                ForEach(connected, id: \.id) { display in
+                    let isEnabled = config.isEnabled(for: display.id, defaultEnabled: display.isMain)
+                    let assigned = config.mirrored
+                        ? config.mirroredAssignment
+                        : (config.independentAssignments[display.id] ?? DisplayAssignment(
+                            displayID: display.id,
+                            isEnabled: isEnabled,
+                            theme: model.settings.selectedTheme,
+                            backgroundMode: model.settings.backgroundMode
+                        ))
+                    Menu(labels[display.id] ?? display.name) {
+                        Toggle("Show on Display", isOn: Binding(
+                            get: { isEnabled },
+                            set: { actions.setDisplayEnabled($0, for: display.id) }
+                        ))
+                        Divider()
+                        Menu("Style") {
+                            ForEach(PresentationCatalog.availableSections, id: \.id) { section in
+                                Section(section.title) {
+                                    ForEach(section.themes, id: \.self) { theme in
+                                        Button {
+                                            actions.setDisplayTheme(theme, for: display.id)
+                                        } label: {
+                                            if assigned.theme == theme {
+                                                Label(theme.displayName, systemImage: "checkmark")
+                                            } else {
+                                                Text(theme.displayName)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Menu("Background") {
+                            ForEach(BackgroundMode.allCases, id: \.self) { mode in
+                                Button {
+                                    actions.setDisplayBackground(mode, for: display.id)
+                                } label: {
+                                    if assigned.backgroundMode == mode {
+                                        Label(mode.displayName, systemImage: "checkmark")
+                                    } else {
+                                        Text(mode.displayName)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
+
+            Toggle("Keep Screen Awake", isOn: Binding(
+                get: { model.settings.keepAwakeDuringPlayback },
+                set: { actions.setKeepAwake($0) }
+            ))
+
+            Toggle("Lock screen player", isOn: Binding(
+                get: { model.settings.screensaverPlayerEnabled },
+                set: { actions.setScreensaverPlayerEnabled($0) }
+            ))
+            Text(Self.screensaverHelpText)
+
+            Toggle("Non-lockscreen Visibility", isOn: Binding(
+                get: { model.settings.nonLockscreenVisibility },
+                set: { actions.setNonLockscreenVisibility($0) }
+            ))
+
+            Divider()
+
+            Menu("Font") {
+                ForEach(LyricFontChoice.allCases, id: \.self) { choice in
+                    Button {
+                        actions.selectFont(choice)
+                    } label: {
+                        if model.settings.typography.font == choice {
+                            Label(choice.displayName, systemImage: "checkmark")
+                        } else {
+                            Text(choice.displayName)
+                        }
+                    }
+                }
+            }
+
+            Menu("Text Size") {
+                ForEach(Self.textScaleSteps, id: \.self) { scale in
+                    Button {
+                        actions.setTextScale(scale)
+                    } label: {
+                        let label = "\(Int((scale * 100).rounded()))%"
+                        if abs(model.settings.typography.textScale - scale) < 0.01 {
+                            Label(label, systemImage: "checkmark")
+                        } else {
+                            Text(label)
+                        }
+                    }
+                }
+                Divider()
+                Button("Reset Text Size") { actions.resetTextScale() }
+            }
+
+            Menu("Colors") {
+                Toggle("Auto Sync", isOn: Binding(
+                    get: { model.settings.autoSyncColors },
+                    set: { actions.setAutoSyncColors($0) }
+                ))
+                Divider()
+                Menu("Lyric Text") {
+                    ForEach(Self.colorPresets, id: \.name) { preset in
+                        Button(preset.name) { actions.setLyricTextOverride(preset.color) }
+                    }
+                }
+                Menu("Highlight") {
+                    ForEach(Self.colorPresets, id: \.name) { preset in
+                        Button(preset.name) { actions.setHighlightOverride(preset.color) }
+                    }
+                }
+                Menu("Secondary Text") {
+                    ForEach(Self.colorPresets, id: \.name) { preset in
+                        Button(preset.name) { actions.setSecondaryTextOverride(preset.color) }
+                    }
+                }
+                Divider()
+                Button("Open Color Wheel…") { model.presentGlowSettings() }
+                Button("Reset Colors") { actions.resetColors() }
+            }
+
+            Divider()
+
+            Button("Visual Settings…") { model.presentGlowSettings() }
+            Button("Check for Updates…") { actions.checkForUpdates() }
+            Button("License…") { actions.showLicense() }
+            Button("Settings…") { actions.openSettingsAction() }
+            Button("Permission Setup…") { actions.openPermissionSetup() }
+            Button("Report a Bug") { actions.reportBug() }
+            Divider()
+            Button("Quit Lyromorph") { actions.quitApp() }
         }
-        .padding(8)
-        .frame(width: 300)
-        .onChange(of: model.playback.track?.persistentID) { _, _ in scrubbing.reset() }
     }
+
+    @ViewBuilder
+    private var nowPlayingHeader: some View {
+        if let track = model.playback.track {
+            Text("\(track.title) — \(track.artist)")
+            Button(model.playback.isPlaying ? "Pause" : "Play", action: model.transportActions().playPause)
+            Button("Previous Track", action: model.transportActions().previous)
+            Button("Next Track", action: model.transportActions().next)
+        } else {
+            Text("Play something in Apple Music")
+        }
+    }
+
+    private func displayModeTitle(_ mode: DisplayMode) -> String {
+        switch mode {
+        case .single: "Single"
+        case .mirrored: "Mirror"
+        case .split: "Split"
+        }
+    }
+
+    private static let textScaleSteps: [Double] = [0.75, 0.9, 1.0, 1.15, 1.3, 1.5]
+
+    private static let colorPresets: [(name: String, color: LyromorphCore.RGBColor)] = [
+        ("White", LyromorphCore.RGBColor(red: 1, green: 1, blue: 1)),
+        ("Cyan", LyromorphCore.RGBColor(red: 0.2, green: 0.85, blue: 0.95)),
+        ("Coral", LyromorphCore.RGBColor(red: 1, green: 0.42, blue: 0.32)),
+        ("Violet", LyromorphCore.RGBColor(red: 0.68, green: 0.35, blue: 1)),
+        ("Gold", LyromorphCore.RGBColor(red: 1, green: 0.82, blue: 0.25))
+    ]
 }

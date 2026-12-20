@@ -65,6 +65,22 @@ public struct ColorPalette: Codable, Hashable, Sendable {
         accent: RGBColor(red: 0.2, green: 0.78, blue: 0.95),
         deepBackground: RGBColor(red: 0.015, green: 0.018, blue: 0.035)
     )
+
+    public func applyingOverrides(
+        autoSync: Bool,
+        lyricText: RGBColor?,
+        highlight: RGBColor?,
+        secondaryText: RGBColor?
+    ) -> ColorPalette {
+        guard !autoSync else { return self }
+        return ColorPalette(
+            primary: lyricText ?? primary,
+            secondary: secondaryText ?? secondary,
+            accent: accent,
+            deepBackground: deepBackground,
+            highlight: highlight ?? self.highlight
+        )
+    }
 }
 
 public enum EdgeGlowAnimationStyle: String, Codable, CaseIterable, Hashable, Sendable {
@@ -86,6 +102,15 @@ public enum MinimalBackdropMode: String, Codable, CaseIterable, Hashable, Sendab
 
 public enum BackgroundMode: String, Codable, CaseIterable, Hashable, Sendable {
     case pureBlack, ambientMesh, fullBleedArtwork, fluidArtworkMask
+
+    public var displayName: String {
+        switch self {
+        case .pureBlack: "Pure Black"
+        case .ambientMesh: "Ambient Mesh"
+        case .fullBleedArtwork: "Full-Bleed Artwork"
+        case .fluidArtworkMask: "Fluid Artwork Mask"
+        }
+    }
 }
 
 public struct EdgeGlowConfig: Codable, Hashable, Sendable {
@@ -96,6 +121,7 @@ public struct EdgeGlowConfig: Codable, Hashable, Sendable {
     public var colorMode: EdgeGlowColorMode
     public var audioReactivity: Double
     public var cornerRadius: Double
+    public var speed: Double
 
     public init(
         isEnabled: Bool = true,
@@ -104,7 +130,8 @@ public struct EdgeGlowConfig: Codable, Hashable, Sendable {
         animationStyle: EdgeGlowAnimationStyle = .flowingGradient,
         colorMode: EdgeGlowColorMode = .dynamicAlbumArt,
         audioReactivity: Double = 0.65,
-        cornerRadius: Double = 28
+        cornerRadius: Double = 28,
+        speed: Double = 1.0
     ) {
         self.isEnabled = isEnabled
         self.thickness = Self.clamp(thickness, upper: 1)
@@ -113,6 +140,27 @@ public struct EdgeGlowConfig: Codable, Hashable, Sendable {
         self.colorMode = colorMode
         self.audioReactivity = Self.clamp(audioReactivity, upper: 1)
         self.cornerRadius = cornerRadius.isFinite ? max(0, cornerRadius) : 0
+        self.speed = speed.isFinite ? min(3.0, max(0.2, speed)) : 1.0
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case isEnabled, thickness, intensity, animationStyle, colorMode, audioReactivity, cornerRadius, speed
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let styleRaw = try container.decodeIfPresent(String.self, forKey: .animationStyle)
+        let style = styleRaw.flatMap(EdgeGlowAnimationStyle.init(rawValue:)) ?? .flowingGradient
+        try self.init(
+            isEnabled: container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true,
+            thickness: container.decodeIfPresent(Double.self, forKey: .thickness) ?? 0.35,
+            intensity: container.decodeIfPresent(Double.self, forKey: .intensity) ?? 0.8,
+            animationStyle: style,
+            colorMode: container.decodeIfPresent(EdgeGlowColorMode.self, forKey: .colorMode) ?? .dynamicAlbumArt,
+            audioReactivity: container.decodeIfPresent(Double.self, forKey: .audioReactivity) ?? 0.65,
+            cornerRadius: container.decodeIfPresent(Double.self, forKey: .cornerRadius) ?? 28,
+            speed: container.decodeIfPresent(Double.self, forKey: .speed) ?? 1.0
+        )
     }
 
     private static func clamp(_ value: Double, upper: Double) -> Double {
@@ -140,6 +188,9 @@ public struct VisualizerFrameState: Sendable {
     public var viewport: ViewportSize
     public var showsClock: Bool
     public var allowsAmbientMotion: Bool
+    public var typography: TypographySettings
+    public var backgroundMode: BackgroundMode
+    public var safeArea: DisplaySafeArea
 
     public init(
         playback: PlaybackSnapshot,
@@ -150,7 +201,10 @@ public struct VisualizerFrameState: Sendable {
         edgeGlow: EdgeGlowConfig = EdgeGlowConfig(),
         viewport: ViewportSize,
         showsClock: Bool = true,
-        allowsAmbientMotion: Bool = true
+        allowsAmbientMotion: Bool = true,
+        typography: TypographySettings = TypographySettings(),
+        backgroundMode: BackgroundMode = .ambientMesh,
+        safeArea: DisplaySafeArea = .zero
     ) {
         self.playback = playback
         self.audio = audio
@@ -161,5 +215,8 @@ public struct VisualizerFrameState: Sendable {
         self.viewport = viewport
         self.showsClock = showsClock
         self.allowsAmbientMotion = allowsAmbientMotion
+        self.typography = typography
+        self.backgroundMode = backgroundMode
+        self.safeArea = safeArea
     }
 }

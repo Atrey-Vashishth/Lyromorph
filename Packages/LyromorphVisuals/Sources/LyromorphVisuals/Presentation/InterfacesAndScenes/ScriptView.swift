@@ -19,7 +19,8 @@ struct ScriptView: View {
                 }
             }
         }
-        .font(.system(size: fontSize, weight: .medium, design: .monospaced))
+        .font(TypographyResolver.fittedFont(points: fontSize, weight: .medium, choice: frame.typography.font))
+        .monospacedDigit()
         .lineLimit(2)
         .minimumScaleFactor(0.5)
         .padding(24)
@@ -55,6 +56,7 @@ struct ScriptView: View {
     }
 
     private var fontSize: CGFloat {
-        min(28, max(15, frame.viewport.height / 28))
+        let base = min(28, max(15, frame.viewport.height / 28))
+        return min(max(12, frame.viewport.height * 0.12), TypographyResolver.scaled(base, settings: frame.typography))
     }
 }

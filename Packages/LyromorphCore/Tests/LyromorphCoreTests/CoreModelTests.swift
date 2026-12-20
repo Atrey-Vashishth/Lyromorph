@@ -36,6 +36,31 @@ final class CoreModelTests: XCTestCase {
         XCTAssertEqual(audio.mid, 0)
         XCTAssertEqual(audio.treble, 0)
         XCTAssertEqual(audio.onsetPulse, 1)
+        XCTAssertEqual(audio.spectrumBands.count, AudioEnergySnapshot.spectrumBandCount)
+        XCTAssertEqual(AudioEnergySnapshot.spectrumBandCount, 32)
+        XCTAssertTrue(audio.spectrumBands.allSatisfy { $0 == 0 })
+
+        let normalized = AudioEnergySnapshot(
+            bass: 0.2, mid: 0.2, treble: 0.2, rms: 0.2, onsetPulse: 0, isFallbackAmbient: false, sampledAt: 1,
+            spectrumBands: [-1, 0.5, .nan, .infinity, 2.0]
+        )
+        XCTAssertEqual(normalized.spectrumBands.count, 32)
+        XCTAssertEqual(normalized.spectrumBands[0], 0)
+        XCTAssertEqual(normalized.spectrumBands[1], 0.5)
+        XCTAssertEqual(normalized.spectrumBands[2], 0)
+        XCTAssertEqual(normalized.spectrumBands[3], 0)
+        XCTAssertEqual(normalized.spectrumBands[4], 1)
+        XCTAssertEqual(normalized.spectrumBands[31], 0)
+    }
+
+    func testAudioEnergySnapshotDecodesLegacyPayloadWithoutSpectrumBands() throws {
+        let legacyJSON = """
+        {"bass":0.4,"mid":0.3,"treble":0.2,"rms":0.25,"onsetPulse":0.1,"isFallbackAmbient":false,"sampledAt":12.5}
+        """.data(using: .utf8)!
+        let decoded = try JSONDecoder().decode(AudioEnergySnapshot.self, from: legacyJSON)
+        XCTAssertEqual(decoded.bass, 0.4, accuracy: 0.001)
+        XCTAssertEqual(decoded.spectrumBands.count, 32)
+        XCTAssertTrue(decoded.spectrumBands.allSatisfy { $0 == 0 })
     }
 
     func testEdgeGlowConfigClampsUnsafeValues() {
@@ -71,6 +96,41 @@ final class CoreModelTests: XCTestCase {
         XCTAssertTrue(ScreensaverPolicy.shouldPresentClockOnly(isScreensaver: true, isPlaying: false))
         XCTAssertFalse(ScreensaverPolicy.shouldPresentClockOnly(isScreensaver: true, isPlaying: true))
         XCTAssertFalse(ScreensaverPolicy.shouldPresentClockOnly(isScreensaver: false, isPlaying: false))
+    }
+
+    func testHonestScreensaverPlayerDisabledAndWakePolicy() {
+        XCTAssertTrue(ScreensaverPolicy.shouldActivate(
+            idleTime: 180, timeout: 180, isPlaying: true, allowPaused: false, playerEnabled: false, showsClock: true
+        ))
+        XCTAssertFalse(ScreensaverPolicy.shouldActivate(
+            idleTime: 180, timeout: 180, isPlaying: true, allowPaused: false, playerEnabled: false, showsClock: false
+        ))
+        XCTAssertFalse(ScreensaverPolicy.shouldActivate(
+            idleTime: 180, timeout: 180, isPlaying: false, allowPaused: true, playerEnabled: false, showsClock: false
+        ))
+        XCTAssertTrue(ScreensaverPolicy.shouldActivate(
+            idleTime: 180, timeout: 180, isPlaying: true, allowPaused: false, playerEnabled: true, showsClock: false
+        ))
+
+        XCTAssertTrue(ScreensaverPolicy.shouldPresentClockOnly(
+            isScreensaver: true, isPlaying: true, playerEnabled: false, showsClock: true
+        ))
+        XCTAssertFalse(ScreensaverPolicy.shouldPresentClockOnly(
+            isScreensaver: true, isPlaying: true, playerEnabled: true, showsClock: true
+        ))
+        XCTAssertFalse(ScreensaverPolicy.shouldPresentClockOnly(
+            isScreensaver: true, isPlaying: true, playerEnabled: false, showsClock: false
+        ))
+        XCTAssertTrue(ScreensaverPolicy.shouldPresentClockOnly(
+            isScreensaver: true, isPlaying: false, playerEnabled: true, showsClock: true
+        ))
+
+        XCTAssertTrue(ScreensaverPolicy.shouldHoldDisplaySleep(keepAwake: true, isPlaying: true, screensaverVisible: false))
+        XCTAssertFalse(ScreensaverPolicy.shouldHoldDisplaySleep(keepAwake: true, isPlaying: false, screensaverVisible: false))
+        XCTAssertFalse(ScreensaverPolicy.shouldHoldDisplaySleep(keepAwake: false, isPlaying: true, screensaverVisible: false))
+        XCTAssertTrue(ScreensaverPolicy.shouldHoldDisplaySleep(keepAwake: false, isPlaying: true, screensaverVisible: true))
+        XCTAssertFalse(ScreensaverPolicy.shouldHoldDisplaySleep(keepAwake: false, isPlaying: false, screensaverVisible: true))
+        XCTAssertFalse(ScreensaverPolicy.shouldHoldDisplaySleep(keepAwake: true, isPlaying: false, screensaverVisible: true))
     }
 
     func testMotionPolicyHonorsSystemAndUserPreferences() {

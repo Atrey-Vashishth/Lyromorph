@@ -66,6 +66,10 @@ public struct EdgeGlowUniforms {
         SIMD4<Float>(0.2, 0.78, 0.95, 1),
         SIMD4<Float>(0.1, 0.2, 0.5, 1)
     )
+    public var speed: Float = 1
+    public var safeAreaTop: Float = 0
+    public var topExclusionWidth: Float = 0
+    public var safeAreaPadding: Float = 0
 
     public init() {}
 }

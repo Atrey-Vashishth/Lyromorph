@@ -22,6 +22,7 @@ public struct PresentationFrame: Equatable, Sendable {
     public let viewport: ViewportSize
     public let audio: AudioEnergySnapshot
     public let allowsAmbientMotion: Bool
+    public let typography: TypographySettings
 
     public var quality: SyncQuality {
         lyrics.quality
@@ -72,5 +73,6 @@ public struct PresentationFrame: Equatable, Sendable {
         self.viewport = state.viewport
         self.audio = state.audio
         self.allowsAmbientMotion = state.allowsAmbientMotion
+        self.typography = state.typography
     }
 }

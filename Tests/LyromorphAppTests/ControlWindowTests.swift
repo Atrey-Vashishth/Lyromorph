@@ -24,6 +24,7 @@ final class ControlWindowTests: XCTestCase {
         controller.show()
         let first = try XCTUnwrap(controller.window)
         XCTAssertTrue(first.isVisible)
+        XCTAssertTrue(controller.isHostingPlayer)
         XCTAssertTrue(first.styleMask.contains(.titled))
         XCTAssertTrue(first.styleMask.contains(.closable))
         XCTAssertTrue(first.styleMask.contains(.resizable))
@@ -68,5 +69,40 @@ final class ControlWindowTests: XCTestCase {
         XCTAssertIdentical(controller.window, window)
         XCTAssertTrue(model.showingGlowSettings)
         XCTAssertEqual(NSApp.windows.filter { $0 === window }.count, 1)
+
+        model.showingGlowSettings = false
+        model.presentLicense()
+        XCTAssertTrue(model.showingLicense)
+        XCTAssertIdentical(controller.window, window)
+    }
+
+    func testPresentingLicenseOrUpdateCheckClearsConflictingSheetFlags() {
+        _ = NSApplication.shared
+        let defaults = UserDefaults(suiteName: "LyromorphSheetExclusionTests")!
+        defaults.removePersistentDomain(forName: "LyromorphSheetExclusionTests")
+        let legacy = UserDefaults(suiteName: "LuminaSheetExclusionTests")!
+        legacy.removePersistentDomain(forName: "LuminaSheetExclusionTests")
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = AppModel(
+            defaults: defaults,
+            legacyDefaults: legacy,
+            cacheDirectory: root.appending(path: "Lyromorph/Cache", directoryHint: .isDirectory),
+            legacyCacheDirectory: root.appending(path: "Lumina/Cache", directoryHint: .isDirectory)
+        )
+        defer { model.controlWindow.window?.close() }
+
+        model.presentOnboarding()
+        XCTAssertTrue(model.showingOnboarding)
+
+        model.presentLicense()
+        XCTAssertFalse(model.showingOnboarding)
+        XCTAssertTrue(model.showingLicense)
+        XCTAssertFalse(model.showingUpdateCheck)
+
+        model.presentOnboarding()
+        XCTAssertTrue(model.showingOnboarding)
+        XCTAssertFalse(model.showingLicense)
+        XCTAssertFalse(model.showingUpdateCheck)
     }
 }

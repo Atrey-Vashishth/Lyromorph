@@ -24,7 +24,8 @@ public extension ColorPalette {
             primary: primary.interpolated(to: other.primary, progress: progress),
             secondary: secondary.interpolated(to: other.secondary, progress: progress),
             accent: accent.interpolated(to: other.accent, progress: progress),
-            deepBackground: deepBackground.interpolated(to: other.deepBackground, progress: progress)
+            deepBackground: deepBackground.interpolated(to: other.deepBackground, progress: progress),
+            highlight: highlight.interpolated(to: other.highlight, progress: progress)
         )
     }
 }

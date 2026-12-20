@@ -12,7 +12,7 @@ public struct LyricPresentationView: View {
 
     public var body: some View {
         ZStack {
-            state.palette.deepBackground.swiftUIColor.ignoresSafeArea()
+            Color.clear.ignoresSafeArea()
             if let frame = PresentationFrame(state: state) {
                 content(for: frame)
             } else {

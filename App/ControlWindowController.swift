@@ -7,6 +7,10 @@ final class ControlWindowController: NSObject, NSWindowDelegate {
     private weak var model: AppModel?
     private(set) var window: NSWindow?
 
+    var isHostingPlayer: Bool {
+        window?.contentViewController is NSHostingController<ControlWindowRootView>
+    }
+
     init(model: AppModel) {
         self.model = model
         super.init()
@@ -46,25 +50,44 @@ final class ControlWindowController: NSObject, NSWindowDelegate {
     }
 }
 
+private enum ControlWindowSheet: String, Identifiable {
+    case onboarding
+    case license
+    case updateCheck
+
+    var id: String { rawValue }
+}
+
 private struct ControlWindowRootView: View {
     let model: AppModel
 
-    var body: some View {
-        MenuBarContentView(model: model)
-            .sheet(isPresented: Binding(
-                get: { model.showingOnboarding },
-                set: { model.showingOnboarding = $0 }
-            )) {
-                OnboardingView(model: model)
+    private var activeSheet: Binding<ControlWindowSheet?> {
+        Binding(
+            get: {
+                if model.showingOnboarding { return .onboarding }
+                if model.showingLicense { return .license }
+                if model.showingUpdateCheck { return .updateCheck }
+                return nil
+            },
+            set: { newValue in
+                model.showingOnboarding = newValue == .onboarding
+                model.showingLicense = newValue == .license
+                model.showingUpdateCheck = newValue == .updateCheck
             }
-            .popover(isPresented: Binding(
-                get: { model.showingGlowSettings },
-                set: { model.showingGlowSettings = $0 }
-            )) {
-                EdgeGlowSettingsPopover(config: Binding(
-                    get: { model.settings.edgeGlow },
-                    set: { model.settings.edgeGlow = $0 }
-                ))
+        )
+    }
+
+    var body: some View {
+        PlayerView(model: model)
+            .sheet(item: activeSheet) { sheet in
+                switch sheet {
+                case .onboarding:
+                    OnboardingView(model: model)
+                case .license:
+                    LicenseSheetView { model.showingLicense = false }
+                case .updateCheck:
+                    UpdateCheckSheetView(model: model) { model.showingUpdateCheck = false }
+                }
             }
     }
 }
