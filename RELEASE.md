@@ -57,6 +57,22 @@ The script submits `build/Lyromorph.dmg`, waits for the result, staples and vali
 
 Alternative: use Xcode’s **Organizer → Distribute App → Developer ID** workflow, then staple and verify the exported DMG with the same checks.
 
+### GitHub Actions Release Workflow
+
+[`.github/workflows/release.yml`](.github/workflows/release.yml) automates tests, Developer ID signing (`--timestamp`), notarization, stapling, Gatekeeper verification, and SHA-256 checksum generation on `macos-15`.
+
+Configure these six repository Actions secrets under **Settings → Secrets and variables → Actions**:
+
+1. `DEVELOPER_ID_CERTIFICATE_P12_BASE64` — base64-encoded `.p12` export of your Developer ID Application certificate and private key
+2. `DEVELOPER_ID_CERTIFICATE_PASSWORD` — password protecting the `.p12` file
+3. `SIGN_IDENTITY` — exact identity string from `security find-identity -v -p codesigning`
+4. `APPLE_ID` — Apple ID used for `notarytool`
+5. `APPLE_APP_SPECIFIC_PASSWORD` — app-specific password for `notarytool`
+6. `APPLE_TEAM_ID` — Apple Developer Team ID
+
+- **Dry run:** trigger **Actions → Release → Run workflow** with `publish_release` unchecked (default `false`) to verify signing and notarization without creating a public release.
+- **Publish:** push a version tag matching `v*` (e.g., `v1.0.0`), or run **Actions → Release → Run workflow** with `publish_release` checked, to upload `Lyromorph-<version>.dmg` and `Lyromorph-<version>.dmg.sha256` to a GitHub Release.
+
 ## Fresh-User Acceptance
 
 On a clean macOS 15+ Apple Silicon user account:

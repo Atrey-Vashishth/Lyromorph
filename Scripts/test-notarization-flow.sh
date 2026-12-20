@@ -77,10 +77,15 @@ PATH="$MOCK_BIN:$PATH" \
 OUTPUT_DIR="$OUTPUT_DIR" \
 SIGN_IDENTITY="Developer ID Application: Test" \
 NOTARYTOOL_PROFILE="test-profile" \
+NOTARYTOOL_KEYCHAIN="/tmp/ci.keychain-db" \
+APP_VERSION="1.2.3" \
 NOTARIZE=1 \
 Scripts/package-app.sh > /dev/null
 
 cmp "$FIXTURE_BIN_DIR/Lyromorph" "$OUTPUT_DIR/Lyromorph.app/Contents/MacOS/Lyromorph"
+grep -F -- "--timestamp" "$CALL_LOG" > /dev/null
+grep -F -- "--keychain /tmp/ci.keychain-db" "$CALL_LOG" > /dev/null
+test "$(plutil -extract CFBundleShortVersionString raw "$OUTPUT_DIR/Lyromorph.app/Contents/Info.plist")" = "1.2.3"
 grep -F "diskutil image create from --format UDZO $OUTPUT_DIR/Lyromorph" "$CALL_LOG" > /dev/null
 grep -F "xcrun stapler validate $OUTPUT_DIR/Lyromorph.dmg" "$CALL_LOG" > /dev/null
 grep -F "spctl -a -t open --context context:primary-signature -vv $OUTPUT_DIR/Lyromorph.dmg" "$CALL_LOG" > /dev/null
