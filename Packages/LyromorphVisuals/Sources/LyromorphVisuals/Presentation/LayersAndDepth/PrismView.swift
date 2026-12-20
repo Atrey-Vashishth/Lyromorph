@@ -24,7 +24,7 @@ struct PrismView: View {
                 }
             }
         }
-        .font(.system(size: fontSize, weight: .heavy, design: .rounded))
+        .font(TypographyResolver.fittedFont(points: fontSize, weight: .heavy, choice: frame.typography.font))
         .lineLimit(1)
         .minimumScaleFactor(0.2)
         .frame(maxWidth: frame.viewport.width * 0.84, maxHeight: frame.viewport.height * 0.82)
@@ -39,7 +39,8 @@ struct PrismView: View {
             viewport: frame.viewport,
             characterCount: characterCount,
             widthFactor: 1.5,
-            maximum: 62
+            maximum: 62,
+            typography: frame.typography
         )
     }
 

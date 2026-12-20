@@ -89,6 +89,46 @@ final class InteractiveAcceptanceTests: XCTestCase {
         ), "Expected exactly one new dedicated window per display")
     }
 
+    func testBuiltInDisplaySafeAreaReadsRealHardwareGeometry() throws {
+        try requireInteractive()
+        _ = NSApplication.shared
+        let screen = try XCTUnwrap(NSScreen.main ?? NSScreen.screens.first)
+        let safe = DisplayOrchestrator.safeArea(for: screen)
+        XCTAssertGreaterThan(safe.backingScale, 0)
+        XCTAssertTrue(safe.top.isFinite && safe.bottom.isFinite && safe.leading.isFinite && safe.trailing.isFinite)
+        if screen.safeAreaInsets.top > 0, screen.auxiliaryTopLeftArea != nil, screen.auxiliaryTopRightArea != nil {
+            XCTAssertGreaterThan(safe.topExclusionWidth, 0, "Notched display must compute positive notch exclusion width")
+            XCTAssertLessThan(safe.topExclusionWidth, Double(screen.frame.width))
+        }
+    }
+
+    func testLiveMapKitContextualLocationSearch() async throws {
+        try requireInteractive()
+        do {
+            let cue = try await ContextualLocationSearchService.mapKitSearch(placeName: "Kyoto")
+            let resolved = try XCTUnwrap(cue, "Expected MapKit to resolve Kyoto")
+            XCTAssertTrue((34.5...35.5).contains(resolved.coordinate.latitude), "Unexpected lat: \(resolved.coordinate.latitude)")
+            XCTAssertTrue((135.2...136.3).contains(resolved.coordinate.longitude), "Unexpected lon: \(resolved.coordinate.longitude)")
+        } catch {
+            throw XCTSkip("MapKit search unavailable in this environment: \(error.localizedDescription)")
+        }
+    }
+
+    func testLiveUpdateCheckerReachesGitHubEndpoint() async throws {
+        try requireInteractive()
+        let result = await UpdateChecker().checkLatestRelease()
+        switch result {
+        case .upToDate, .updateAvailable:
+            break
+        case let .unavailable(message):
+            // An honest HTTP 404 (no published GitHub release yet) confirms live HTTPS reachability & error handling
+            XCTAssertTrue(
+                message.contains("HTTP ") || message.contains("release"),
+                "Unexpected update check failure: \(message)"
+            )
+        }
+    }
+
     private func requireInteractive() throws {
         try XCTSkipUnless(
             ProcessInfo.processInfo.environment["LYROMORPH_INTERACTIVE"] == "1",

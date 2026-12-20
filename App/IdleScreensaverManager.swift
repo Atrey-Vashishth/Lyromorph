@@ -1,6 +1,5 @@
 import AppKit
 import CoreGraphics
-import IOKit.pwr_mgt
 import LyromorphCore
 
 @MainActor
@@ -10,7 +9,6 @@ final class IdleScreensaverManager {
     private var globalMonitors: [Any] = []
     private var localMonitor: Any?
     private var mouseOrigin: CGPoint?
-    private var assertionID = IOPMAssertionID(0)
 
     init(model: AppModel) { self.model = model }
 
@@ -31,7 +29,6 @@ final class IdleScreensaverManager {
         if let localMonitor { NSEvent.removeMonitor(localMonitor) }
         localMonitor = nil
         mouseOrigin = nil
-        releaseSleepAssertion()
     }
 
     func resetMouseOrigin() {
@@ -46,11 +43,13 @@ final class IdleScreensaverManager {
             idleTime: idle,
             timeout: model.settings.screensaverTimeout,
             isPlaying: model.isPlaying,
-            allowPaused: model.settings.allowScreensaverWhenPaused
+            allowPaused: model.settings.allowScreensaverWhenPaused,
+            playerEnabled: model.settings.screensaverPlayerEnabled,
+            showsClock: model.settings.showsClock
            ) {
             model.activateScreensaver()
         }
-        updateSleepAssertion()
+        model.updateDisplaySleepAssertion()
     }
 
     private func installInputMonitors() {
@@ -74,33 +73,6 @@ final class IdleScreensaverManager {
             guard ScreensaverPolicy.shouldDismiss(mouseDelta: delta) else { return }
         }
         model?.displays.dismissScreensaver()
-        releaseSleepAssertion()
         mouseOrigin = nil
-    }
-
-    private func updateSleepAssertion() {
-        guard let model else { return }
-        let shouldHold = ScreensaverPolicy.shouldPreventDisplaySleep(
-            isVisible: model.lifecycle == .screensaverActive,
-            isPlaying: model.isPlaying
-        )
-        if shouldHold {
-            if assertionID == 0 {
-                IOPMAssertionCreateWithName(
-                    kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString,
-                    IOPMAssertionLevel(kIOPMAssertionLevelOn),
-                    "Lyromorph is playing music" as CFString,
-                    &assertionID
-                )
-            }
-        } else {
-            releaseSleepAssertion()
-        }
-    }
-
-    private func releaseSleepAssertion() {
-        guard assertionID != 0 else { return }
-        IOPMAssertionRelease(assertionID)
-        assertionID = 0
     }
 }

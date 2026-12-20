@@ -15,6 +15,7 @@ Scripts/test-notarization-flow.sh
 codesign --verify --deep --strict --verbose=2 build/Lyromorph.app
 plutil -lint build/Lyromorph.app/Contents/Info.plist
 test -s build/Lyromorph.app/Contents/Resources/AppIcon.png
+test -s build/Lyromorph.app/Contents/Resources/LICENSE.txt
 test -d build/Lyromorph.app/Contents/Resources/LyromorphVisuals_LyromorphVisuals.bundle
 test -s build/Lyromorph.dmg
 codesign -dv build/Lyromorph.app 2>&1 | grep 'runtime' > /dev/null

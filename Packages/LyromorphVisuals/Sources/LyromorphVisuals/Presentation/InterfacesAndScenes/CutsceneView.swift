@@ -31,7 +31,7 @@ struct CutsceneView: View {
                     SceneLyricView(frame: frame)
                 }
             case .messages:
-                SceneMessageBubble(isOutgoing: true, palette: frame.palette) {
+                SceneMessageBubble(isOutgoing: true, palette: frame.palette, typography: frame.typography) {
                     Text(frame.lineText)
                 }
                 .padding(28)
@@ -72,7 +72,7 @@ private struct CutsceneArtworkView: View {
             .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
             .overlay(alignment: .bottomLeading) {
                 Text(frame.lineText)
-                    .font(.system(size: 17, weight: .semibold, design: .rounded))
+                    .font(TypographyResolver.font(points: 17, weight: .semibold, settings: frame.typography))
                     .foregroundStyle(.white)
                     .lineLimit(2)
                     .padding(12)

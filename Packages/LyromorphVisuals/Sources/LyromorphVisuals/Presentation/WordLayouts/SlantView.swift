@@ -12,7 +12,7 @@ struct SlantView: View {
                     .rotationEffect(.degrees(frame.allowsAmbientMotion ? -8 : 0))
             }
         }
-        .font(.system(size: fontSize, weight: .bold, design: .serif))
+        .font(TypographyResolver.fittedFont(points: fontSize, weight: .bold, choice: frame.typography.font))
         .foregroundStyle(.white)
         .lineLimit(1)
         .minimumScaleFactor(0.25)
@@ -27,7 +27,8 @@ struct SlantView: View {
             viewport: frame.viewport,
             characterCount: characterCount,
             widthFactor: 1.65,
-            maximum: 64
+            maximum: 64,
+            typography: frame.typography
         )
     }
 }

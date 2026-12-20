@@ -12,10 +12,10 @@ struct FlexView: View {
             ForEach(indices, id: \.self) { index in
                 let isActive = index == frame.lineIndex
                 Text(isActive ? activeText : frame.lyrics.lines[index].text)
-                    .font(.system(
-                        size: isActive ? fontSize : fontSize * 0.48,
+                    .font(TypographyResolver.fittedFont(
+                        points: isActive ? fontSize : fontSize * 0.48,
                         weight: isActive ? .heavy : .medium,
-                        design: .rounded
+                        choice: frame.typography.font
                     ))
                     .foregroundStyle(isActive ? .white : .white.opacity(0.38))
                     .scaleEffect(x: isActive && frame.allowsAmbientMotion ? activeStretch : 1, y: 1)
@@ -41,6 +41,7 @@ struct FlexView: View {
     }
 
     private var fontSize: CGFloat {
-        min(56, max(18, frame.viewport.height / 9))
+        let base = min(56, max(18, frame.viewport.height / 9))
+        return min(max(14, frame.viewport.height * 0.2), TypographyResolver.scaled(base, settings: frame.typography))
     }
 }

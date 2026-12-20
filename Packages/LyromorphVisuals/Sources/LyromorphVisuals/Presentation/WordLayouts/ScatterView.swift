@@ -33,7 +33,7 @@ struct ScatterView: View {
                 .minimumScaleFactor(0.25)
             }
         }
-        .font(.system(size: fontSize, weight: .heavy, design: .rounded))
+        .font(TypographyResolver.fittedFont(points: fontSize, weight: .heavy, choice: frame.typography.font))
         .foregroundStyle(.white)
         .frame(maxWidth: frame.viewport.width * 0.9)
         .accessibilityElement(children: .ignore)
@@ -54,7 +54,8 @@ struct ScatterView: View {
             viewport: frame.viewport,
             characterCount: characterCount,
             widthFactor: 1.8,
-            maximum: 48
+            maximum: 48,
+            typography: frame.typography
         )
     }
 

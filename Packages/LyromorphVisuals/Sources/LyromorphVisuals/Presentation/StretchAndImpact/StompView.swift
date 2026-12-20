@@ -26,7 +26,7 @@ struct StompView: View {
                 Text(content.history + (content.history.isEmpty ? "" : " ") + content.activeWord)
             }
         }
-        .font(.system(size: fontSize, weight: .black, design: .rounded))
+        .font(TypographyResolver.fittedFont(points: fontSize, weight: .black, choice: frame.typography.font))
         .foregroundStyle(.white)
         .lineLimit(1)
         .minimumScaleFactor(0.2)
@@ -47,7 +47,8 @@ struct StompView: View {
             characterCount: characterCount,
             widthFactor: 1.7,
             maximum: 68,
-            verticalScale: 1.15
+            verticalScale: 1.15,
+            typography: frame.typography
         )
     }
 }

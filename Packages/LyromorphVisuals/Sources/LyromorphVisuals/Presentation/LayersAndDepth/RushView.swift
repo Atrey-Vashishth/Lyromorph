@@ -10,12 +10,12 @@ struct RushView: View {
                 let isActive = index == frame.lineIndex
                 let distance = frame.lineIndex - index
                 Text(isActive ? activeText : frame.lyrics.lines[index].text)
-                    .font(.system(
-                        size: isActive ? fontSize : fontSize * 0.55,
+                    .font(TypographyResolver.fittedFont(
+                        points: isActive ? fontSize : fontSize * 0.55,
                         weight: isActive ? .heavy : .medium,
-                        design: .rounded
+                        choice: frame.typography.font
                     ))
-                    .foregroundStyle(isActive ? frame.palette.accent.swiftUIColor : .white.opacity(0.38))
+                    .foregroundStyle(isActive ? frame.palette.highlight.swiftUIColor : .white.opacity(0.38))
                     .scaleEffect(frame.allowsAmbientMotion ? scale(isActive: isActive, distance: distance) : 1)
                     .rotation3DEffect(
                         .degrees(frame.allowsAmbientMotion ? Double(distance) * -16 : 0),
@@ -49,7 +49,8 @@ struct RushView: View {
     }
 
     private var fontSize: CGFloat {
-        min(58, max(18, frame.viewport.height / 8))
+        let base = min(58, max(18, frame.viewport.height / 8))
+        return min(frame.viewport.height * 0.22, TypographyResolver.scaled(base, settings: frame.typography))
     }
 
     private func scale(isActive: Bool, distance: Int) -> Double {

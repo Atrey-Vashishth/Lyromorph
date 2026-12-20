@@ -31,7 +31,7 @@ struct PortalView: View {
                 .opacity(frame.allowsAmbientMotion ? 0.35 + progress * 0.65 : 1)
             }
         }
-        .font(.system(size: fontSize, weight: .semibold, design: .rounded))
+        .font(TypographyResolver.fittedFont(points: fontSize, weight: .semibold, choice: frame.typography.font))
         .foregroundStyle(.white)
         .lineLimit(1)
         .minimumScaleFactor(0.25)
@@ -48,7 +48,8 @@ struct PortalView: View {
             characterCount: characterCount,
             widthFactor: 1.4,
             maximum: 52,
-            verticalScale: 1.4
+            verticalScale: 1.4,
+            typography: frame.typography
         )
     }
 }

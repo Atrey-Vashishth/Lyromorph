@@ -14,7 +14,7 @@ struct RecoilView: View {
                     .offset(x: frame.allowsAmbientMotion ? direction * StretchImpactEngine.recoilOffset(progress: word.revealProgress, width: frame.viewport.width) : 0)
             }
         }
-        .font(.system(size: fontSize, weight: .black, design: .rounded))
+        .font(TypographyResolver.fittedFont(points: fontSize, weight: .black, choice: frame.typography.font))
         .foregroundStyle(.white)
         .lineLimit(1)
         .minimumScaleFactor(0.2)
@@ -30,7 +30,8 @@ struct RecoilView: View {
             viewport: frame.viewport,
             characterCount: characterCount,
             widthFactor: 1.6,
-            maximum: 66
+            maximum: 66,
+            typography: frame.typography
         )
     }
 }

@@ -56,6 +56,8 @@ public struct VisualizerStageView: View {
 
     public var body: some View {
         ZStack {
+            UniversalBackgroundView(state: effectiveState, isActive: isActive)
+                .ignoresSafeArea()
             themeView
                 .transition(.opacity)
             if DedicatedControlsPolicy.usesSharedOverlay(for: theme) {

@@ -47,6 +47,47 @@ final class ColorPaletteTests: XCTestCase {
         XCTAssertEqual(animation.palette(at: 11.2).primary.red, 1, accuracy: 0.000_001)
         XCTAssertEqual(animation.palette(at: 10, allowsMotion: false).primary.red, 1, accuracy: 0.000_001)
     }
+
+    func testAutoSyncIgnoresOverridesAndManualModeAppliesThem() {
+        let base = ColorPalette(
+            primary: RGBColor(red: 0.2, green: 0.3, blue: 0.4),
+            secondary: RGBColor(red: 0.5, green: 0.6, blue: 0.7),
+            accent: RGBColor(red: 0.8, green: 0.2, blue: 0.9),
+            deepBackground: RGBColor(red: 0.02, green: 0.03, blue: 0.04),
+            highlight: RGBColor(red: 0.9, green: 0.8, blue: 0.1)
+        )
+        let lyricOverride = RGBColor(red: 1, green: 0.95, blue: 0.9)
+        let highlightOverride = RGBColor(red: 0.1, green: 1, blue: 0.4)
+        let secondaryOverride = RGBColor(red: 0.6, green: 0.7, blue: 1)
+
+        let autoSynced = base.applyingOverrides(
+            autoSync: true,
+            lyricText: lyricOverride,
+            highlight: highlightOverride,
+            secondaryText: secondaryOverride
+        )
+        XCTAssertEqual(autoSynced, base)
+
+        let manual = base.applyingOverrides(
+            autoSync: false,
+            lyricText: lyricOverride,
+            highlight: highlightOverride,
+            secondaryText: secondaryOverride
+        )
+        XCTAssertEqual(manual.primary, lyricOverride)
+        XCTAssertEqual(manual.highlight, highlightOverride)
+        XCTAssertEqual(manual.secondary, secondaryOverride)
+        XCTAssertEqual(manual.accent, base.accent)
+        XCTAssertEqual(manual.deepBackground, base.deepBackground)
+
+        let resetEquivalent = base.applyingOverrides(
+            autoSync: false,
+            lyricText: nil,
+            highlight: nil,
+            secondaryText: nil
+        )
+        XCTAssertEqual(resetEquivalent, base)
+    }
 }
 
 extension LyromorphCore.RGBColor {

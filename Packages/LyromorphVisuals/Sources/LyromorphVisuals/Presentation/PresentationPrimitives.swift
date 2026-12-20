@@ -18,7 +18,8 @@ public enum PresentationPrimitives {
         widthFactor: Double,
         maximum: Double,
         verticalScale: Double = 1,
-        heightFraction: Double = 0.82
+        heightFraction: Double = 0.82,
+        typography: TypographySettings = TypographySettings()
     ) -> Double {
         guard viewport.width.isFinite, viewport.height.isFinite,
               viewport.width > 0, viewport.height > 0,
@@ -30,7 +31,9 @@ public enum PresentationPrimitives {
         }
         let widthFit = viewport.width * widthFactor / Double(max(1, characterCount))
         let heightFit = viewport.height * heightFraction / verticalScale
-        return min(maximum, widthFit, heightFit)
+        let baseFit = min(maximum, widthFit, heightFit)
+        let clampedScale = TypographySettings(font: typography.font, textScale: typography.textScale).textScale
+        return min(baseFit * clampedScale, widthFit, heightFit)
     }
 
     public static func stableUnit(seed: String) -> Double {

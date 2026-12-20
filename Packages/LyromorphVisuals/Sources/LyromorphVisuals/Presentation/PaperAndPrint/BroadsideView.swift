@@ -28,7 +28,7 @@ struct BroadsideView: View {
                 .opacity(frame.allowsAmbientMotion ? 0.55 + word.revealProgress * 0.45 : 1)
             }
         }
-        .font(.system(size: fontSize, weight: .heavy, design: .serif))
+        .font(TypographyResolver.fittedFont(points: fontSize, weight: .heavy, choice: frame.typography.font))
         .lineLimit(1)
         .minimumScaleFactor(0.25)
         .frame(maxWidth: frame.viewport.width * 0.9, maxHeight: frame.viewport.height * 0.82)
@@ -44,7 +44,8 @@ struct BroadsideView: View {
             characterCount: characterCount,
             widthFactor: 1.45,
             maximum: 46,
-            verticalScale: 1.5
+            verticalScale: 1.5,
+            typography: frame.typography
         )
     }
 

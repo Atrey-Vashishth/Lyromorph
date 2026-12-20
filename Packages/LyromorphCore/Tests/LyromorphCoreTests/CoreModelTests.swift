@@ -36,6 +36,31 @@ final class CoreModelTests: XCTestCase {
         XCTAssertEqual(audio.mid, 0)
         XCTAssertEqual(audio.treble, 0)
         XCTAssertEqual(audio.onsetPulse, 1)
+        XCTAssertEqual(audio.spectrumBands.count, AudioEnergySnapshot.spectrumBandCount)
+        XCTAssertEqual(AudioEnergySnapshot.spectrumBandCount, 32)
+        XCTAssertTrue(audio.spectrumBands.allSatisfy { $0 == 0 })
+
+        let normalized = AudioEnergySnapshot(
+            bass: 0.2, mid: 0.2, treble: 0.2, rms: 0.2, onsetPulse: 0, isFallbackAmbient: false, sampledAt: 1,
+            spectrumBands: [-1, 0.5, .nan, .infinity, 2.0]
+        )
+        XCTAssertEqual(normalized.spectrumBands.count, 32)
+        XCTAssertEqual(normalized.spectrumBands[0], 0)
+        XCTAssertEqual(normalized.spectrumBands[1], 0.5)
+        XCTAssertEqual(normalized.spectrumBands[2], 0)
+        XCTAssertEqual(normalized.spectrumBands[3], 0)
+        XCTAssertEqual(normalized.spectrumBands[4], 1)
+        XCTAssertEqual(normalized.spectrumBands[31], 0)
+    }
+
+    func testAudioEnergySnapshotDecodesLegacyPayloadWithoutSpectrumBands() throws {
+        let legacyJSON = """
+        {"bass":0.4,"mid":0.3,"treble":0.2,"rms":0.25,"onsetPulse":0.1,"isFallbackAmbient":false,"sampledAt":12.5}
+        """.data(using: .utf8)!
+        let decoded = try JSONDecoder().decode(AudioEnergySnapshot.self, from: legacyJSON)
+        XCTAssertEqual(decoded.bass, 0.4, accuracy: 0.001)
+        XCTAssertEqual(decoded.spectrumBands.count, 32)
+        XCTAssertTrue(decoded.spectrumBands.allSatisfy { $0 == 0 })
     }
 
     func testEdgeGlowConfigClampsUnsafeValues() {
@@ -71,6 +96,41 @@ final class CoreModelTests: XCTestCase {
         XCTAssertTrue(ScreensaverPolicy.shouldPresentClockOnly(isScreensaver: true, isPlaying: false))
         XCTAssertFalse(ScreensaverPolicy.shouldPresentClockOnly(isScreensaver: true, isPlaying: true))
         XCTAssertFalse(ScreensaverPolicy.shouldPresentClockOnly(isScreensaver: false, isPlaying: false))
+    }
+
+    func testHonestScreensaverPlayerDisabledAndWakePolicy() {
+        XCTAssertTrue(ScreensaverPolicy.shouldActivate(
+            idleTime: 180, timeout: 180, isPlaying: true, allowPaused: false, playerEnabled: false, showsClock: true
+        ))
+        XCTAssertFalse(ScreensaverPolicy.shouldActivate(
+            idleTime: 180, timeout: 180, isPlaying: true, allowPaused: false, playerEnabled: false, showsClock: false
+        ))
+        XCTAssertFalse(ScreensaverPolicy.shouldActivate(
+            idleTime: 180, timeout: 180, isPlaying: false, allowPaused: true, playerEnabled: false, showsClock: false
+        ))
+        XCTAssertTrue(ScreensaverPolicy.shouldActivate(
+            idleTime: 180, timeout: 180, isPlaying: true, allowPaused: false, playerEnabled: true, showsClock: false
+        ))
+
+        XCTAssertTrue(ScreensaverPolicy.shouldPresentClockOnly(
+            isScreensaver: true, isPlaying: true, playerEnabled: false, showsClock: true
+        ))
+        XCTAssertFalse(ScreensaverPolicy.shouldPresentClockOnly(
+            isScreensaver: true, isPlaying: true, playerEnabled: true, showsClock: true
+        ))
+        XCTAssertFalse(ScreensaverPolicy.shouldPresentClockOnly(
+            isScreensaver: true, isPlaying: true, playerEnabled: false, showsClock: false
+        ))
+        XCTAssertTrue(ScreensaverPolicy.shouldPresentClockOnly(
+            isScreensaver: true, isPlaying: false, playerEnabled: true, showsClock: true
+        ))
+
+        XCTAssertTrue(ScreensaverPolicy.shouldHoldDisplaySleep(keepAwake: true, isPlaying: true, screensaverVisible: false))
+        XCTAssertFalse(ScreensaverPolicy.shouldHoldDisplaySleep(keepAwake: true, isPlaying: false, screensaverVisible: false))
+        XCTAssertFalse(ScreensaverPolicy.shouldHoldDisplaySleep(keepAwake: false, isPlaying: true, screensaverVisible: false))
+        XCTAssertTrue(ScreensaverPolicy.shouldHoldDisplaySleep(keepAwake: false, isPlaying: true, screensaverVisible: true))
+        XCTAssertFalse(ScreensaverPolicy.shouldHoldDisplaySleep(keepAwake: false, isPlaying: false, screensaverVisible: true))
+        XCTAssertFalse(ScreensaverPolicy.shouldHoldDisplaySleep(keepAwake: true, isPlaying: false, screensaverVisible: true))
     }
 
     func testMotionPolicyHonorsSystemAndUserPreferences() {
@@ -123,6 +183,85 @@ final class CoreModelTests: XCTestCase {
         XCTAssertFalse(settings.appleTTMLProviderEnabled)
         XCTAssertFalse(settings.llmEnrichmentEnabled)
         XCTAssertFalse(settings.showDockIcon)
+    }
+
+    func testVisualControlSettingsDecodeLegacyPayloadWithCurrentDefaults() throws {
+        let legacy = AppSettings()
+        let data = try JSONEncoder().encode(legacy)
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let visualControlKeys = [
+            "typography",
+            "autoSyncColors",
+            "lyricTextOverride",
+            "highlightOverride",
+            "secondaryTextOverride",
+            "backgroundMode",
+            "keepAwakeDuringPlayback",
+            "screensaverPlayerEnabled",
+            "nonLockscreenVisibility",
+            "contextualLocationCardsEnabled"
+        ]
+        visualControlKeys.forEach { object.removeValue(forKey: $0) }
+
+        let legacyData = try JSONSerialization.data(withJSONObject: object)
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: legacyData)
+
+        XCTAssertEqual(decoded.typography, TypographySettings())
+        XCTAssertTrue(decoded.autoSyncColors)
+        XCTAssertNil(decoded.lyricTextOverride)
+        XCTAssertNil(decoded.highlightOverride)
+        XCTAssertNil(decoded.secondaryTextOverride)
+        XCTAssertEqual(decoded.backgroundMode, .ambientMesh)
+        XCTAssertFalse(decoded.keepAwakeDuringPlayback)
+        XCTAssertTrue(decoded.screensaverPlayerEnabled)
+        XCTAssertTrue(decoded.nonLockscreenVisibility)
+        XCTAssertFalse(decoded.contextualLocationCardsEnabled)
+        XCTAssertEqual(decoded.selectedTheme, legacy.selectedTheme)
+        XCTAssertEqual(decoded.edgeGlow, legacy.edgeGlow)
+    }
+
+    func testPureBlackLegacyBackdropMigratesBackgroundMode() throws {
+        var legacy = AppSettings()
+        legacy.backdropMode = .pureBlack
+        let data = try JSONEncoder().encode(legacy)
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        object.removeValue(forKey: "backgroundMode")
+
+        let legacyData = try JSONSerialization.data(withJSONObject: object)
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: legacyData)
+
+        XCTAssertEqual(decoded.backdropMode, .pureBlack)
+        XCTAssertEqual(decoded.backgroundMode, .pureBlack)
+    }
+
+    func testTypographySettingsClampAndFontRawValueRoundTrips() {
+        XCTAssertEqual(TypographySettings(textScale: -1).textScale, 0.75)
+        XCTAssertEqual(TypographySettings(textScale: 1).textScale, 1)
+        XCTAssertEqual(TypographySettings(textScale: 2).textScale, 1.5)
+        XCTAssertEqual(TypographySettings(textScale: .nan).textScale, 1)
+
+        XCTAssertEqual(LyricFontChoice.allCases.count, 7)
+        for font in LyricFontChoice.allCases {
+            XCTAssertEqual(LyricFontChoice(rawValue: font.rawValue), font)
+        }
+    }
+
+    func testPaletteDecodesLegacyWithoutHighlight() throws {
+        let palette = ColorPalette(
+            primary: RGBColor(red: 0.1, green: 0.2, blue: 0.3),
+            secondary: RGBColor(red: 0.4, green: 0.5, blue: 0.6),
+            accent: RGBColor(red: 0.7, green: 0.8, blue: 0.9),
+            deepBackground: RGBColor(red: 0.01, green: 0.02, blue: 0.03)
+        )
+        let data = try JSONEncoder().encode(palette)
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        object.removeValue(forKey: "highlight")
+
+        let legacyData = try JSONSerialization.data(withJSONObject: object)
+        let legacyPalette = try JSONDecoder().decode(ColorPalette.self, from: legacyData)
+
+        XCTAssertEqual(legacyPalette.highlight, legacyPalette.accent)
+        XCTAssertEqual(legacyPalette, palette)
     }
 }
 

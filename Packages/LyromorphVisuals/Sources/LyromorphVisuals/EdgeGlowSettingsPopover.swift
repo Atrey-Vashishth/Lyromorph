@@ -8,10 +8,23 @@ public struct EdgeGlowSettingsPopover: View {
     public init(config: Binding<EdgeGlowConfig>) { _config = config }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        EdgeGlowControlsView(config: $config)
+            .padding(20)
+            .frame(width: 360)
+            .background(.regularMaterial)
+    }
+}
+
+public struct EdgeGlowControlsView: View {
+    @Binding public var config: EdgeGlowConfig
+
+    public init(config: Binding<EdgeGlowConfig>) { _config = config }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Label("Edge Glow", systemImage: "sparkles.rectangle.stack")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(size: 15, weight: .semibold))
                 Spacer()
                 Toggle("Enabled", isOn: $config.isEnabled)
                     .labelsHidden()
@@ -20,6 +33,7 @@ public struct EdgeGlowSettingsPopover: View {
             LabeledSlider(title: "Thickness", value: $config.thickness, range: 0...1)
             LabeledSlider(title: "Intensity", value: $config.intensity, range: 0...1.5)
             LabeledSlider(title: "Audio response", value: $config.audioReactivity, range: 0...1)
+            LabeledSlider(title: "Flow speed", value: $config.speed, range: 0.2...3.0)
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("Animation").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
@@ -58,9 +72,6 @@ public struct EdgeGlowSettingsPopover: View {
                 }
             }
         }
-        .padding(20)
-        .frame(width: 360)
-        .background(.regularMaterial)
     }
 
     private func binding(for index: Int, colors: [LyromorphCore.RGBColor]) -> Binding<Color> {

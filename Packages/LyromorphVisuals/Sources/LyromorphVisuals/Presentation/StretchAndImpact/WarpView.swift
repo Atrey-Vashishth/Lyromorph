@@ -18,7 +18,7 @@ struct WarpView: View {
                     .offset(y: frame.allowsAmbientMotion ? Double(index % 3 - 1) * 16 * (scale - 1) : 0)
             }
         }
-        .font(.system(size: fontSize, weight: .heavy, design: .rounded))
+        .font(TypographyResolver.fittedFont(points: fontSize, weight: .heavy, choice: frame.typography.font))
         .foregroundStyle(.white)
         .lineLimit(1)
         .minimumScaleFactor(0.2)
@@ -35,7 +35,8 @@ struct WarpView: View {
             characterCount: characterCount,
             widthFactor: 1.5,
             maximum: 56,
-            verticalScale: 1.6
+            verticalScale: 1.6,
+            typography: frame.typography
         )
     }
 }

@@ -36,6 +36,27 @@ final class AudioAnalyzerTests: XCTestCase {
         XCTAssertEqual(first.onsetPulse, 0)
         XCTAssertLessThan(abs(second.bass - first.bass), 0.02)
         XCTAssertNotEqual(first.bass, second.bass)
+        XCTAssertEqual(first.spectrumBands.count, 32)
+        XCTAssertTrue(first.spectrumBands.allSatisfy { $0.isFinite && $0 >= 0 && $0 <= 1 })
+        XCTAssertGreaterThan(first.spectrumBands.max() ?? 0, 0)
+    }
+
+    func testSpectrumBandsTrackLowMidHighFrequencies() {
+        let low = analyzeSine(frequency: 80)
+        let mid = analyzeSine(frequency: 1_000)
+        let high = analyzeSine(frequency: 6_000)
+
+        for snapshot in [low, mid, high] {
+            XCTAssertEqual(snapshot.spectrumBands.count, 32)
+            XCTAssertTrue(snapshot.spectrumBands.allSatisfy { $0.isFinite && $0 >= 0 && $0 <= 1 })
+        }
+
+        let lowPeak = low.spectrumBands.enumerated().max(by: { $0.element < $1.element })?.offset ?? -1
+        let midPeak = mid.spectrumBands.enumerated().max(by: { $0.element < $1.element })?.offset ?? -1
+        let highPeak = high.spectrumBands.enumerated().max(by: { $0.element < $1.element })?.offset ?? -1
+
+        XCTAssertLessThan(lowPeak, midPeak)
+        XCTAssertLessThan(midPeak, highPeak)
     }
 
     func testAudioEngineStartsWithUnknownCapturePermission() {

@@ -15,15 +15,15 @@ public struct MetalEdgeGlowView: NSViewRepresentable {
     public func makeCoordinator() -> Coordinator { Coordinator() }
 
     public func makeNSView(context: Context) -> PassthroughMTKView {
-        let device = MTLCreateSystemDefaultDevice()
-        let view = PassthroughMTKView(frame: .zero, device: device)
+        let metal = SharedMetalContext.shared
+        let view = PassthroughMTKView(frame: .zero, device: metal?.device)
         view.clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
         view.preferredFramesPerSecond = 120
         view.enableSetNeedsDisplay = false
         view.layer?.isOpaque = false
-        if let device {
-            context.coordinator.renderer = try? EdgeGlowRenderer(device: device)
-            view.delegate = context.coordinator.renderer
+        if let metal, let renderer = EdgeGlowRenderer(metal: metal) {
+            context.coordinator.renderer = renderer
+            view.delegate = renderer
         }
         view.isPaused = true
         return view
@@ -34,7 +34,7 @@ public struct MetalEdgeGlowView: NSViewRepresentable {
         let changed = context.coordinator.renderer?.update(
             state: state,
             drawableSize: view.drawableSize,
-            scale: view.window?.backingScaleFactor ?? 1
+            scale: view.window?.backingScaleFactor ?? CGFloat(state.safeArea.backingScale)
         ) ?? true
         let continuous = active && state.allowsAmbientMotion && context.coordinator.renderer != nil
         view.enableSetNeedsDisplay = !continuous
@@ -60,29 +60,25 @@ public final class PassthroughMTKView: MTKView {
 
 @MainActor
 private final class EdgeGlowRenderer: NSObject, MTKViewDelegate {
+    private let metal: SharedMetalContext
     private let pipeline: MTLRenderPipelineState
     private let startedAt = CACurrentMediaTime()
     private var uniforms = EdgeGlowUniforms()
     private var allowsMotion = true
     private var invalidation = RenderInvalidation<EdgeGlowSignature>()
 
-    init(device: MTLDevice) throws {
-        guard let url = Bundle.module.url(forResource: "EdgeGlow", withExtension: "metal", subdirectory: "Shaders")
-            ?? Bundle.module.url(forResource: "EdgeGlow", withExtension: "metal") else {
-            throw MetalViewError.shaderMissing
+    init?(metal: SharedMetalContext) {
+        guard let pipeline = metal.pipeline(
+            key: "edgeGlow.bgra8.blended",
+            shaderResource: "EdgeGlow",
+            vertexFunction: "edgeGlowVertex",
+            fragmentFunction: "edgeGlowFragment",
+            blending: true
+        ) else {
+            return nil
         }
-        let source = try String(contentsOf: url, encoding: .utf8)
-        let library = try device.makeLibrary(source: source, options: nil)
-        let descriptor = MTLRenderPipelineDescriptor()
-        descriptor.vertexFunction = library.makeFunction(name: "edgeGlowVertex")
-        descriptor.fragmentFunction = library.makeFunction(name: "edgeGlowFragment")
-        descriptor.colorAttachments[0].pixelFormat = .bgra8Unorm
-        descriptor.colorAttachments[0].isBlendingEnabled = true
-        descriptor.colorAttachments[0].sourceRGBBlendFactor = .sourceAlpha
-        descriptor.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
-        descriptor.colorAttachments[0].sourceAlphaBlendFactor = .one
-        descriptor.colorAttachments[0].destinationAlphaBlendFactor = .oneMinusSourceAlpha
-        pipeline = try device.makeRenderPipelineState(descriptor: descriptor)
+        self.metal = metal
+        self.pipeline = pipeline
     }
 
     func update(state: VisualizerFrameState, drawableSize: CGSize, scale: CGFloat) -> Bool {
@@ -92,6 +88,7 @@ private final class EdgeGlowRenderer: NSObject, MTKViewDelegate {
             scale: scale,
             config: state.edgeGlow,
             palette: state.palette,
+            safeArea: state.safeArea,
             allowsMotion: state.allowsAmbientMotion
         ))
         uniforms.viewportSize = SIMD2(Float(drawableSize.width), Float(drawableSize.height))
@@ -102,6 +99,10 @@ private final class EdgeGlowRenderer: NSObject, MTKViewDelegate {
         uniforms.onsetPulse = allowsMotion ? state.audio.onsetPulse : 0
         uniforms.rms = allowsMotion ? state.audio.rms : 0
         uniforms.cornerRadius = Float(state.edgeGlow.cornerRadius * scale)
+        uniforms.speed = allowsMotion ? Float(state.edgeGlow.speed) : 0
+        uniforms.safeAreaTop = Float(state.safeArea.top * scale)
+        uniforms.topExclusionWidth = Float(state.safeArea.topExclusionWidth * scale)
+        uniforms.safeAreaPadding = 0
         uniforms.animationStyle = switch state.edgeGlow.animationStyle {
         case .flowingGradient: 0
         case .breathingPulse: 1
@@ -128,7 +129,7 @@ private final class EdgeGlowRenderer: NSObject, MTKViewDelegate {
 
     func draw(in view: MTKView) {
         guard let descriptor = view.currentRenderPassDescriptor,
-              let buffer = view.device?.makeCommandQueue()?.makeCommandBuffer(),
+              let buffer = metal.commandQueue.makeCommandBuffer(),
               let encoder = buffer.makeRenderCommandEncoder(descriptor: descriptor) else { return }
         uniforms.time = allowsMotion ? Float(CACurrentMediaTime() - startedAt) : 0
         encoder.setRenderPipelineState(pipeline)
@@ -151,7 +152,6 @@ private struct EdgeGlowSignature: Equatable {
     var scale: CGFloat
     var config: EdgeGlowConfig
     var palette: ColorPalette
+    var safeArea: DisplaySafeArea
     var allowsMotion: Bool
 }
-
-private enum MetalViewError: Error { case shaderMissing }

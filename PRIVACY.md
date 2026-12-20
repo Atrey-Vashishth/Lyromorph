@@ -31,7 +31,7 @@ Do not enable this provider for lyrics or metadata you do not want sent to that 
 
 ## MapKit
 
-Landmark cards use public landmark names and coordinates, not your device location. MapKit and Apple may process requests for satellite imagery under Apple’s own terms.
+Landmark cards use public landmark names and coordinates, not your device location. Optional **Contextual location cards** search is disabled by default; when enabled, Lyromorph sends only the single detected place name (never full lyric lines or track metadata) to MapKit `MKLocalSearch`. MapKit and Apple may process requests for imagery and place lookup under Apple’s own terms.
 
 ## Keychain and Settings
 
@@ -39,6 +39,10 @@ Landmark cards use public landmark names and coordinates, not your device locati
 - UserDefaults stores visual, display, shortcut, provider-enable, and motion preferences, never credentials.
 - Credentials are never written to source, logs, `AppSettings`, or cache JSON.
 
+## Manual Update Checks
+
+**Check for Updates…** runs only on demand when you explicitly invoke it; Lyromorph performs no background update checks, automatic downloads, or automatic installation. When invoked, Lyromorph sends an unauthenticated HTTPS `GET` request with no credentials or analytics payload to `https://api.github.com/repos/Atrey-Vashishth/Lyromorph/releases/latest` to compare the latest release tag against the installed version. GitHub receives standard HTTP request metadata, including your IP address and User-Agent, under GitHub’s own privacy policy.
+
 ## Network and Data Sharing
 
-No personal music library is uploaded. Network requests are limited to LRCLIB, optional Apple TTML, optional user-configured LLM endpoints, and MapKit imagery. Third-party services have independent privacy practices.
+No personal music library is uploaded. Network requests are limited to LRCLIB, optional Apple TTML, optional user-configured LLM endpoints, MapKit imagery and optional place lookup, and on-demand GitHub release checks. Third-party services have independent privacy practices.

@@ -1,4 +1,5 @@
 import SwiftUI
+import LyromorphCore
 
 struct FisheyeVisualView: View {
     static let contentVerticalScale = 2.0
@@ -17,40 +18,99 @@ struct FisheyeVisualView: View {
                 .font(.system(size: max(1, lensDiameter * 0.58), weight: .ultraLight))
                 .foregroundStyle(frame.palette.secondary.swiftUIColor.opacity(0.1))
                 .rotationEffect(.degrees(frame.allowsAmbientMotion ? lineProgress * 18 : 0))
-            HStack(spacing: fontSize * 0.22) {
-                ForEach(visibleWords, id: \.self) { index in
-                    let word = frame.words[index]
-                    let normalizedX = normalizedPosition(index: index, indices: visibleWords)
-                    let offset = CameraLensEngine.fisheyeOffset(
-                        normalizedX: normalizedX,
-                        normalizedY: sin(Double(index) * 0.9) * 0.35,
-                        viewport: frame.viewport
-                    )
-                    VStack(spacing: fontSize * 0.12) {
-                        Image(systemName: accentName(for: word.originalIndex))
-                            .font(.system(size: max(1, fontSize * 0.45), weight: .semibold))
-                            .foregroundStyle(frame.palette.accent.swiftUIColor)
-                            .accessibilityHidden(true)
-                        Text(word.text)
-                    }
-                    .opacity(frame.allowsAmbientMotion ? 0.5 + word.revealProgress * 0.5 : 1)
-                    .scaleEffect(frame.allowsAmbientMotion ? 1 + (1 - abs(normalizedX)) * 0.25 : 1)
-                    .offset(
-                        x: frame.allowsAmbientMotion ? offset.x : 0,
-                        y: frame.allowsAmbientMotion ? offset.y : 0
-                    )
-                }
+
+            if SharedMetalContext.shared != nil && frame.allowsAmbientMotion {
+                FisheyeMetalWordLayerView(
+                    items: metalWordItems(indices: visibleWords),
+                    allowsMotion: frame.allowsAmbientMotion
+                )
+                .frame(width: max(1, frame.viewport.width * 0.9), height: max(1, frame.viewport.height * 0.82))
+            } else {
+                swiftUIFallback(indices: visibleWords)
             }
-            .font(.system(size: fontSize, weight: .semibold, design: .rounded))
-            .foregroundStyle(.white)
-            .lineLimit(1)
-            .minimumScaleFactor(0.2)
-            .frame(maxWidth: frame.viewport.width * 0.76)
         }
         .frame(maxWidth: frame.viewport.width * 0.9, maxHeight: frame.viewport.height * 0.82)
         .clipped()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(frame.lineText)
+    }
+
+    private func swiftUIFallback(indices: [Int]) -> some View {
+        HStack(spacing: fontSize * 0.22) {
+            ForEach(indices, id: \.self) { index in
+                let word = frame.words[index]
+                let isActive = index == indices.last
+                let normalizedX = normalizedPosition(index: index, indices: indices)
+                let offset = CameraLensEngine.fisheyeOffset(
+                    normalizedX: normalizedX,
+                    normalizedY: sin(Double(index) * 0.9) * 0.35,
+                    viewport: frame.viewport
+                )
+                let spring = FisheyeSpringEngine.sample(
+                    normalizedX: normalizedX,
+                    revealProgress: word.revealProgress,
+                    playbackPosition: frame.playbackPosition,
+                    wordStart: word.start,
+                    allowsMotion: frame.allowsAmbientMotion
+                )
+                VStack(spacing: fontSize * 0.12) {
+                    Image(systemName: accentName(for: word.originalIndex))
+                        .font(.system(size: max(1, fontSize * 0.45), weight: .semibold))
+                        .foregroundStyle(frame.palette.accent.swiftUIColor)
+                        .accessibilityHidden(true)
+                    Text(word.text)
+                        .foregroundStyle(isActive ? frame.palette.highlight.swiftUIColor : frame.palette.secondary.swiftUIColor)
+                }
+                .opacity(frame.allowsAmbientMotion ? 0.5 + word.revealProgress * 0.5 : (isActive ? 1 : 0.78))
+                .blur(radius: isActive ? 0 : spring.blurRadius)
+                .scaleEffect(spring.scale)
+                .offset(
+                    x: frame.allowsAmbientMotion ? offset.x : 0,
+                    y: frame.allowsAmbientMotion ? offset.y + spring.depthOffset : 0
+                )
+            }
+        }
+        .font(TypographyResolver.fittedFont(points: fontSize, weight: .semibold, choice: frame.typography.font))
+        .lineLimit(1)
+        .minimumScaleFactor(0.2)
+        .frame(maxWidth: frame.viewport.width * 0.76)
+    }
+
+    private func metalWordItems(indices: [Int]) -> [FisheyeMetalWordItem] {
+        let fontName = FisheyeMetalWordLayerView.coreTextFontName(for: frame.typography.font)
+        let layerW = max(1.0, frame.viewport.width * 0.9)
+        let layerH = max(1.0, frame.viewport.height * 0.82)
+        return indices.map { index in
+            let word = frame.words[index]
+            let isActive = index == indices.last
+            let normalizedX = normalizedPosition(index: index, indices: indices)
+            let offset = CameraLensEngine.fisheyeOffset(
+                normalizedX: normalizedX,
+                normalizedY: sin(Double(index) * 0.9) * 0.35,
+                viewport: frame.viewport
+            )
+            let spring = FisheyeSpringEngine.sample(
+                normalizedX: normalizedX,
+                revealProgress: word.revealProgress,
+                playbackPosition: frame.playbackPosition,
+                wordStart: word.start,
+                allowsMotion: true
+            )
+            let x = Float(min(0.84, max(-0.84, normalizedX * 0.64 + Double(offset.x) / (layerW * 0.5))))
+            let y = Float(min(0.74, max(-0.74, -(Double(offset.y) + spring.depthOffset) / (layerH * 0.5))))
+            return FisheyeMetalWordItem(
+                text: word.text,
+                fontName: fontName,
+                fontSizePoints: Int(max(14, min(88, fontSize * 1.35))),
+                centerX: x,
+                centerY: y,
+                scale: Float(spring.scale),
+                opacity: Float(isActive ? 1.0 : 0.48 + word.revealProgress * 0.48),
+                blurRadius: Float(isActive ? 0 : spring.blurRadius),
+                isActive: isActive,
+                tint: isActive ? frame.palette.highlight : frame.palette.secondary
+            )
+        }
     }
 
     private var lensDiameter: CGFloat {
@@ -64,7 +124,8 @@ struct FisheyeVisualView: View {
             characterCount: characterCount,
             widthFactor: 1.4,
             maximum: 54,
-            verticalScale: Self.contentVerticalScale
+            verticalScale: Self.contentVerticalScale,
+            typography: frame.typography
         )
     }
 

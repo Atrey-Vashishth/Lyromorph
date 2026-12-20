@@ -10,7 +10,7 @@ public struct MessagesMapThemeView: VisualizerTheme {
 
     public var body: some View {
         ZStack {
-            Color(red: 0.005, green: 0.005, blue: 0.008).ignoresSafeArea()
+            Color.black.opacity(0.35).ignoresSafeArea()
             if let lyrics = state.lyrics, !lyrics.lines.isEmpty {
                 let position = state.playback.position
                 let visible = lyrics.lines.indices.filter { lyrics.lines[$0].start <= position + 0.02 }.suffix(6)
@@ -21,21 +21,18 @@ public struct MessagesMapThemeView: VisualizerTheme {
                             ForEach(Array(visible), id: \.self) { lineIndex in
                                 let line = lyrics.lines[lineIndex]
                                 VStack(alignment: lineIndex.isMultiple(of: 2) ? .trailing : .leading, spacing: 8) {
-                                    Text(line.text)
-                                        .font(.system(size: 19, weight: .medium, design: .rounded))
-                                        .foregroundStyle(.white)
-                                        .padding(.horizontal, 16)
-                                        .padding(.vertical, 11)
-                                        .background(
-                                            lineIndex.isMultiple(of: 2) ? state.palette.primary.swiftUIColor : Color(red: 0.149, green: 0.149, blue: 0.161),
-                                            in: RoundedRectangle(cornerRadius: 19, style: .continuous)
-                                        )
+                                    NativeMessageBubble(
+                                        text: line.text,
+                                        isOutgoing: lineIndex.isMultiple(of: 2),
+                                        accentColor: state.palette.primary.swiftUIColor,
+                                        typography: state.typography
+                                    )
                                     if let landmark = landmarkCue(for: lineIndex, lyrics: lyrics) {
-                                        if liveMaps.contains("\(lineIndex)") {
-                                            LandmarkSceneCard(landmark: landmark, allowsMotion: state.allowsAmbientMotion)
-                                        } else {
-                                            LandmarkPlaceholder(landmark: landmark)
-                                        }
+                                        NativeLandmarkSlot(
+                                            landmark: landmark,
+                                            isLive: liveMaps.contains("\(lineIndex)"),
+                                            allowsMotion: state.allowsAmbientMotion
+                                        )
                                     }
                                 }
                                 .frame(maxWidth: 520, alignment: lineIndex.isMultiple(of: 2) ? .trailing : .leading)
@@ -85,17 +82,6 @@ public struct MessagesMapThemeView: VisualizerTheme {
         guard let next = LyricsTimeline.upcomingLine(in: lyrics, at: state.playback.position) else { return false }
         let delta = lyrics.lines[next].start - state.playback.position
         return delta > 0 && delta <= 1.6
-    }
-}
-
-private struct LandmarkPlaceholder: View {
-    let landmark: LandmarkCue
-    var body: some View {
-        Label(landmark.name, systemImage: "map.fill")
-            .font(.system(size: 15, weight: .medium))
-            .foregroundStyle(.white.opacity(0.75))
-            .frame(maxWidth: .infinity, minHeight: 90)
-            .background(Color(red: 0.06, green: 0.07, blue: 0.09), in: RoundedRectangle(cornerRadius: 18))
     }
 }
 

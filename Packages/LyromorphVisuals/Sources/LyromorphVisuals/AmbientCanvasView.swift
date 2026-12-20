@@ -18,14 +18,14 @@ public struct AmbientCanvasView: NSViewRepresentable {
 
     public func makeCoordinator() -> Coordinator { Coordinator() }
     public func makeNSView(context: Context) -> MTKView {
-        let device = MTLCreateSystemDefaultDevice()
-        let view = MTKView(frame: .zero, device: device)
+        let metal = SharedMetalContext.shared
+        let view = MTKView(frame: .zero, device: metal?.device)
         view.preferredFramesPerSecond = 60
         view.enableSetNeedsDisplay = false
         view.isPaused = true
-        if let device {
-            context.coordinator.renderer = try? AmbientRenderer(device: device)
-            view.delegate = context.coordinator.renderer
+        if let metal, let renderer = AmbientRenderer(metal: metal) {
+            context.coordinator.renderer = renderer
+            view.delegate = renderer
         }
         return view
     }
@@ -67,25 +67,25 @@ private struct AmbientUniforms {
 
 @MainActor
 private final class AmbientRenderer: NSObject, MTKViewDelegate {
+    private let metal: SharedMetalContext
     private let pipeline: MTLRenderPipelineState
     private let startedAt = CACurrentMediaTime()
     private var uniforms = AmbientUniforms()
-
-    init(device: MTLDevice) throws {
-        guard let url = Bundle.module.url(forResource: "AmbientCanvas", withExtension: "metal", subdirectory: "Shaders")
-            ?? Bundle.module.url(forResource: "AmbientCanvas", withExtension: "metal") else {
-            throw AmbientError.shaderMissing
-        }
-        let library = try device.makeLibrary(source: String(contentsOf: url, encoding: .utf8), options: nil)
-        let descriptor = MTLRenderPipelineDescriptor()
-        descriptor.vertexFunction = library.makeFunction(name: "ambientVertex")
-        descriptor.fragmentFunction = library.makeFunction(name: "ambientFragment")
-        descriptor.colorAttachments[0].pixelFormat = .bgra8Unorm
-        pipeline = try device.makeRenderPipelineState(descriptor: descriptor)
-    }
-
     private var allowsMotion = true
     private var invalidation = RenderInvalidation<AmbientSignature>()
+
+    init?(metal: SharedMetalContext) {
+        guard let pipeline = metal.pipeline(
+            key: "ambientCanvas.bgra8",
+            shaderResource: "AmbientCanvas",
+            vertexFunction: "ambientVertex",
+            fragmentFunction: "ambientFragment"
+        ) else {
+            return nil
+        }
+        self.metal = metal
+        self.pipeline = pipeline
+    }
 
     func update(palette: ColorPalette, audio: AudioEnergySnapshot, size: CGSize, allowsMotion: Bool) -> Bool {
         self.allowsMotion = allowsMotion
@@ -107,8 +107,7 @@ private final class AmbientRenderer: NSObject, MTKViewDelegate {
     func mtkView(_ view: MTKView, drawableSizeWillChange drawableSize: CGSize) {}
     func draw(in view: MTKView) {
         guard let descriptor = view.currentRenderPassDescriptor,
-              let queue = view.device?.makeCommandQueue(),
-              let buffer = queue.makeCommandBuffer(),
+              let buffer = metal.commandQueue.makeCommandBuffer(),
               let encoder = buffer.makeRenderCommandEncoder(descriptor: descriptor) else { return }
         uniforms.time = allowsMotion ? Float(CACurrentMediaTime() - startedAt) : 0
         encoder.setRenderPipelineState(pipeline)
@@ -131,5 +130,3 @@ private struct AmbientSignature: Equatable {
     var size: CGSize
     var allowsMotion: Bool
 }
-
-private enum AmbientError: Error { case shaderMissing }

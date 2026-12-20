@@ -5,17 +5,20 @@ public struct TransportActions: Sendable {
     public var next: @Sendable () -> Void
     public var previous: @Sendable () -> Void
     public var seek: @Sendable (TimeInterval) -> Void
+    public var toggleFavorite: @Sendable () -> Void
 
     public init(
         playPause: @escaping @Sendable () -> Void = {},
         next: @escaping @Sendable () -> Void = {},
         previous: @escaping @Sendable () -> Void = {},
-        seek: @escaping @Sendable (TimeInterval) -> Void = { _ in }
+        seek: @escaping @Sendable (TimeInterval) -> Void = { _ in },
+        toggleFavorite: @escaping @Sendable () -> Void = {}
     ) {
         self.playPause = playPause
         self.next = next
         self.previous = previous
         self.seek = seek
+        self.toggleFavorite = toggleFavorite
     }
 }
 

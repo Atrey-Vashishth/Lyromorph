@@ -9,8 +9,8 @@ struct TypesetView: View {
                 ZStack {
                     ForEach(pageWords.indices, id: \.self) { index in
                         Text(pageWords[index].text)
-                            .font(.system(size: fontSize, weight: .black, design: .serif))
-                            .foregroundStyle(index == selectedPage ? frame.palette.accent.swiftUIColor : Color(white: 0.13))
+                            .font(TypographyResolver.fittedFont(points: fontSize, weight: .black, choice: frame.typography.font))
+                            .foregroundStyle(index == selectedPage ? frame.palette.highlight.swiftUIColor : Color(white: 0.13))
                             .opacity(index == selectedPage ? 1 : 0)
                             .rotation3DEffect(
                                 .degrees(index == selectedPage ? -72 * (1 - pageProgress) : 0),
@@ -22,7 +22,7 @@ struct TypesetView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 Text(staticText)
-                    .font(.system(size: fontSize * 0.72, weight: .semibold, design: .serif))
+                    .font(TypographyResolver.fittedFont(points: fontSize * 0.72, weight: .semibold, choice: frame.typography.font))
                     .foregroundStyle(Color(white: 0.13))
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -65,6 +65,7 @@ struct TypesetView: View {
     }
 
     private var fontSize: CGFloat {
-        min(76, max(22, frame.viewport.height / 7))
+        let base = min(76, max(22, frame.viewport.height / 7))
+        return min(max(16, frame.viewport.height * 0.28), TypographyResolver.scaled(base, settings: frame.typography))
     }
 }

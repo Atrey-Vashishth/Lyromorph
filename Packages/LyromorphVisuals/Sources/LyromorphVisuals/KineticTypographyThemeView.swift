@@ -10,7 +10,6 @@ public struct KineticTypographyThemeView: VisualizerTheme {
 
     public var body: some View {
         ZStack {
-            state.palette.deepBackground.swiftUIColor.ignoresSafeArea()
             if let lyrics = state.lyrics, let index = LyricsTimeline.activeLine(in: lyrics, at: state.playback.position) {
                 let line = lyrics.lines[index]
                 let visible = line.words.indices.filter { line.words[$0].start <= state.playback.position + 0.025 }
@@ -27,12 +26,12 @@ public struct KineticTypographyThemeView: VisualizerTheme {
                                     .transition(.scale.combined(with: .opacity))
                             }
                         }
-                        .font(.system(size: fontSize(for: line), weight: .heavy, design: .rounded))
+                        .font(TypographyResolver.fittedFont(points: fontSize(for: line), weight: .heavy, choice: state.typography.font))
                         .tracking(-2)
                         .minimumScaleFactor(0.45)
                         .lineLimit(1)
                         .scaleEffect(active && state.allowsAmbientMotion ? 1 + CGFloat(state.audio.onsetPulse) * 0.055 : active ? 1 : 0.92)
-                        .shadow(color: active ? state.palette.accent.swiftUIColor.opacity(0.35) : .clear, radius: 24)
+                        .shadow(color: active ? state.palette.highlight.swiftUIColor.opacity(0.35) : .clear, radius: 24)
                         .animation(state.allowsAmbientMotion ? .spring(response: 0.28, dampingFraction: 0.62) : nil, value: active)
                         .id(wordIndex)
                     }
@@ -52,7 +51,10 @@ public struct KineticTypographyThemeView: VisualizerTheme {
         let byHeight = state.viewport.height / (Double(count) * 1.22 + 1)
         let longest = line.words.map(\.text.count).max() ?? 8
         let byWidth = state.viewport.width / Double(max(5, longest)) * 1.25
-        return min(104, max(28, min(byHeight, byWidth)))
+        let viewportLimit = max(16, min(byHeight, byWidth))
+        let base = min(104, max(28, viewportLimit))
+        let scaled = TypographyResolver.scaled(base, settings: state.typography)
+        return min(viewportLimit, max(16, scaled))
     }
 
     private func emoji(for line: Int, wordIndex: Int) -> String? {

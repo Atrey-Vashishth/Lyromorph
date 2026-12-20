@@ -25,7 +25,7 @@ struct IrisView: View {
                             viewport: viewport
                         )
                         Text(word.text)
-                            .foregroundStyle(index == visibleWords.last ? frame.palette.accent.swiftUIColor : .white)
+                            .foregroundStyle(index == visibleWords.last ? frame.palette.highlight.swiftUIColor : .white)
                             .opacity(0.45 + word.revealProgress * 0.55)
                             .position(point)
                     }
@@ -41,7 +41,7 @@ struct IrisView: View {
                 .minimumScaleFactor(0.25)
             }
         }
-        .font(.system(size: fontSize, weight: .semibold, design: .rounded))
+        .font(TypographyResolver.fittedFont(points: fontSize, weight: .semibold, choice: frame.typography.font))
         .foregroundStyle(.white)
         .frame(maxWidth: frame.viewport.width * 0.9, maxHeight: frame.viewport.height * 0.82)
         .accessibilityElement(children: .ignore)
@@ -63,7 +63,8 @@ struct IrisView: View {
             viewport: frame.viewport,
             characterCount: characterCount,
             widthFactor: 1.35,
-            maximum: 42
+            maximum: 42,
+            typography: frame.typography
         )
     }
 

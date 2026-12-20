@@ -41,8 +41,12 @@ struct SceneLyricView: View {
     let frame: PresentationFrame
 
     var body: some View {
+        let size = min(
+            max(16, frame.viewport.height * 0.2),
+            TypographyResolver.scaled(min(52, max(20, frame.viewport.height / 12)), settings: frame.typography)
+        )
         Text(frame.lineText)
-            .font(.system(size: min(52, max(20, frame.viewport.height / 12)), weight: .bold, design: .rounded))
+            .font(TypographyResolver.fittedFont(points: size, weight: .bold, choice: frame.typography.font))
             .foregroundStyle(.white)
             .multilineTextAlignment(.center)
             .minimumScaleFactor(0.4)
@@ -53,17 +57,24 @@ struct SceneLyricView: View {
 struct SceneMessageBubble<Content: View>: View {
     let isOutgoing: Bool
     let palette: ColorPalette
+    let typography: TypographySettings
     private let content: Content
 
-    init(isOutgoing: Bool, palette: ColorPalette, @ViewBuilder content: () -> Content) {
+    init(
+        isOutgoing: Bool,
+        palette: ColorPalette,
+        typography: TypographySettings = TypographySettings(),
+        @ViewBuilder content: () -> Content
+    ) {
         self.isOutgoing = isOutgoing
         self.palette = palette
+        self.typography = typography
         self.content = content()
     }
 
     var body: some View {
         content
-            .font(.system(size: 19, weight: .medium, design: .rounded))
+            .font(TypographyResolver.font(points: 19, weight: .medium, settings: typography))
             .foregroundStyle(.white)
             .lineLimit(3)
             .multilineTextAlignment(.leading)

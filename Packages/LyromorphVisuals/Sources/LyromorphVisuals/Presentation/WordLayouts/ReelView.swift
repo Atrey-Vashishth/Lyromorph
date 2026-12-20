@@ -14,7 +14,7 @@ struct ReelView: View {
                     .offset(y: frame.allowsAmbientMotion ? (1 - word.revealProgress) * 22 : 0)
             }
         }
-        .font(.system(size: fontSize, weight: .bold, design: .rounded))
+        .font(TypographyResolver.fittedFont(points: fontSize, weight: .bold, choice: frame.typography.font))
         .lineLimit(1)
         .minimumScaleFactor(0.3)
         .frame(
@@ -28,6 +28,7 @@ struct ReelView: View {
     }
 
     private var fontSize: CGFloat {
-        min(42, max(16, frame.viewport.height / 20))
+        let base = min(42, max(16, frame.viewport.height / 20))
+        return min(max(12, frame.viewport.height * 0.12), TypographyResolver.scaled(base, settings: frame.typography))
     }
 }

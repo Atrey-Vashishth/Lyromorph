@@ -26,7 +26,7 @@ struct ClippingsView: View {
                     }
                 }
                 Text(activeText)
-                    .font(.system(size: fontSize, weight: .semibold, design: .serif))
+                    .font(TypographyResolver.fittedFont(points: fontSize, weight: .semibold, choice: frame.typography.font))
                     .foregroundStyle(Color(white: 0.08))
                     .background {
                         Rectangle()
@@ -68,6 +68,7 @@ struct ClippingsView: View {
     }
 
     private var fontSize: CGFloat {
-        min(48, max(20, frame.viewport.height / 10))
+        let base = min(48, max(20, frame.viewport.height / 10))
+        return min(max(14, frame.viewport.height * 0.2), TypographyResolver.scaled(base, settings: frame.typography))
     }
 }

@@ -12,6 +12,9 @@ public enum VisualizerThemeKind: String, Codable, CaseIterable, Hashable, Sendab
     case styleReel
     case styleMosaic
     case styleSlant
+    case styleStrip
+    case styleBranches
+    case styleHalo
 
     case styleElastic
     case styleStomp
@@ -25,12 +28,15 @@ public enum VisualizerThemeKind: String, Codable, CaseIterable, Hashable, Sendab
     case styleIris
     case styleFollowFocus
     case styleConstellation
+    case styleReticle
 
     case styleEcho
     case stylePrism
     case styleHinge
     case styleTorque
     case styleRush
+    case styleCodestyle
+    case styleCodestyleVisual
 
     case styleBroadside
     case styleTypeset
@@ -42,6 +48,11 @@ public enum VisualizerThemeKind: String, Codable, CaseIterable, Hashable, Sendab
     case styleStoryboard
     case styleScript
     case styleCutscene
+    case styleNativeDesign
+    case styleNativeDesignNotes
+    case styleNativeDesignMail
+    case styleNativeDesignNotifications
+    case styleAmbientLockScreen
 
     public var displayName: String {
         switch self {
@@ -55,6 +66,9 @@ public enum VisualizerThemeKind: String, Codable, CaseIterable, Hashable, Sendab
         case .styleReel: "Reel"
         case .styleMosaic: "Mosaic"
         case .styleSlant: "Slant"
+        case .styleStrip: "Strip"
+        case .styleBranches: "Branches"
+        case .styleHalo: "Halo"
         case .styleElastic: "Elastic"
         case .styleStomp: "Stomp"
         case .styleWarp: "Warp"
@@ -66,11 +80,14 @@ public enum VisualizerThemeKind: String, Codable, CaseIterable, Hashable, Sendab
         case .styleIris: "Iris"
         case .styleFollowFocus: "Follow Focus"
         case .styleConstellation: "Constellation"
+        case .styleReticle: "Reticle"
         case .styleEcho: "Echo"
         case .stylePrism: "Prism"
         case .styleHinge: "Hinge"
         case .styleTorque: "Torque"
         case .styleRush: "Rush"
+        case .styleCodestyle: "Codestyle"
+        case .styleCodestyleVisual: "Codestyle Visual"
         case .styleBroadside: "Broadside"
         case .styleTypeset: "Typeset"
         case .styleClippings: "Clippings"
@@ -80,6 +97,11 @@ public enum VisualizerThemeKind: String, Codable, CaseIterable, Hashable, Sendab
         case .styleStoryboard: "Storyboard"
         case .styleScript: "Script"
         case .styleCutscene: "Cutscene"
+        case .styleNativeDesign: "Native Design"
+        case .styleNativeDesignNotes: "Notes"
+        case .styleNativeDesignMail: "Mail"
+        case .styleNativeDesignNotifications: "Notifications"
+        case .styleAmbientLockScreen: "Ambient Lock Screen"
         }
     }
 }
@@ -121,6 +143,17 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var llmEnrichmentEnabled: Bool
     public var showDockIcon: Bool
     public var ambientMotionPaused: Bool
+    public var typography: TypographySettings
+    public var autoSyncColors: Bool
+    public var lyricTextOverride: RGBColor?
+    public var highlightOverride: RGBColor?
+    public var secondaryTextOverride: RGBColor?
+    public var backgroundMode: BackgroundMode
+    public var keepAwakeDuringPlayback: Bool
+    public var screensaverPlayerEnabled: Bool
+    public var nonLockscreenVisibility: Bool
+    public var contextualLocationCardsEnabled: Bool
+    public var displayConfiguration: DisplayConfiguration?
 
     public init(
         edgeGlow: EdgeGlowConfig = EdgeGlowConfig(),
@@ -134,7 +167,18 @@ public struct AppSettings: Codable, Hashable, Sendable {
         appleTTMLProviderEnabled: Bool = false,
         llmEnrichmentEnabled: Bool = false,
         showDockIcon: Bool = false,
-        ambientMotionPaused: Bool = false
+        ambientMotionPaused: Bool = false,
+        typography: TypographySettings = TypographySettings(),
+        autoSyncColors: Bool = true,
+        lyricTextOverride: RGBColor? = nil,
+        highlightOverride: RGBColor? = nil,
+        secondaryTextOverride: RGBColor? = nil,
+        backgroundMode: BackgroundMode = .ambientMesh,
+        keepAwakeDuringPlayback: Bool = false,
+        screensaverPlayerEnabled: Bool = true,
+        nonLockscreenVisibility: Bool = true,
+        contextualLocationCardsEnabled: Bool = false,
+        displayConfiguration: DisplayConfiguration? = nil
     ) {
         self.edgeGlow = edgeGlow
         self.selectedTheme = selectedTheme
@@ -148,29 +192,63 @@ public struct AppSettings: Codable, Hashable, Sendable {
         self.llmEnrichmentEnabled = llmEnrichmentEnabled
         self.showDockIcon = showDockIcon
         self.ambientMotionPaused = ambientMotionPaused
+        self.typography = typography
+        self.autoSyncColors = autoSyncColors
+        self.lyricTextOverride = lyricTextOverride
+        self.highlightOverride = highlightOverride
+        self.secondaryTextOverride = secondaryTextOverride
+        self.backgroundMode = backgroundMode
+        self.keepAwakeDuringPlayback = keepAwakeDuringPlayback
+        self.screensaverPlayerEnabled = screensaverPlayerEnabled
+        self.nonLockscreenVisibility = nonLockscreenVisibility
+        self.contextualLocationCardsEnabled = contextualLocationCardsEnabled
+        self.displayConfiguration = displayConfiguration
     }
 
     private enum CodingKeys: String, CodingKey {
         case edgeGlow, selectedTheme, showsClock, displayMode, screensaverTimeout
         case allowScreensaverWhenPaused, backdropMode, globalShortcut
         case appleTTMLProviderEnabled, llmEnrichmentEnabled, showDockIcon, ambientMotionPaused
+        case typography, autoSyncColors, lyricTextOverride, highlightOverride, secondaryTextOverride
+        case backgroundMode, keepAwakeDuringPlayback, screensaverPlayerEnabled
+        case nonLockscreenVisibility, contextualLocationCardsEnabled, displayConfiguration
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        let backdropRaw = try container.decodeIfPresent(String.self, forKey: .backdropMode)
+        let backdropMode = backdropRaw.flatMap(MinimalBackdropMode.init(rawValue:)) ?? .ambientCanvas
+        let backgroundRaw = try container.decodeIfPresent(String.self, forKey: .backgroundMode)
+        let backgroundMode = backgroundRaw.flatMap(BackgroundMode.init(rawValue:))
+            ?? (backdropMode == .pureBlack ? .pureBlack : .ambientMesh)
+        let themeRaw = try container.decodeIfPresent(String.self, forKey: .selectedTheme)
+        let selectedTheme = themeRaw.flatMap(VisualizerThemeKind.init(rawValue:)) ?? .constellation
+        let displayModeRaw = try container.decodeIfPresent(String.self, forKey: .displayMode)
+        let displayMode = displayModeRaw.flatMap(DisplayMode.init(rawValue:)) ?? .single
         try self.init(
             edgeGlow: container.decode(EdgeGlowConfig.self, forKey: .edgeGlow),
-            selectedTheme: container.decode(VisualizerThemeKind.self, forKey: .selectedTheme),
+            selectedTheme: selectedTheme,
             showsClock: container.decode(Bool.self, forKey: .showsClock),
-            displayMode: container.decode(DisplayMode.self, forKey: .displayMode),
+            displayMode: displayMode,
             screensaverTimeout: container.decode(TimeInterval.self, forKey: .screensaverTimeout),
             allowScreensaverWhenPaused: container.decode(Bool.self, forKey: .allowScreensaverWhenPaused),
-            backdropMode: container.decode(MinimalBackdropMode.self, forKey: .backdropMode),
+            backdropMode: backdropMode,
             globalShortcut: container.decodeIfPresent(GlobalShortcut.self, forKey: .globalShortcut),
             appleTTMLProviderEnabled: container.decode(Bool.self, forKey: .appleTTMLProviderEnabled),
             llmEnrichmentEnabled: container.decode(Bool.self, forKey: .llmEnrichmentEnabled),
             showDockIcon: container.decodeIfPresent(Bool.self, forKey: .showDockIcon) ?? false,
-            ambientMotionPaused: container.decodeIfPresent(Bool.self, forKey: .ambientMotionPaused) ?? false
+            ambientMotionPaused: container.decodeIfPresent(Bool.self, forKey: .ambientMotionPaused) ?? false,
+            typography: container.decodeIfPresent(TypographySettings.self, forKey: .typography) ?? TypographySettings(),
+            autoSyncColors: container.decodeIfPresent(Bool.self, forKey: .autoSyncColors) ?? true,
+            lyricTextOverride: container.decodeIfPresent(RGBColor.self, forKey: .lyricTextOverride),
+            highlightOverride: container.decodeIfPresent(RGBColor.self, forKey: .highlightOverride),
+            secondaryTextOverride: container.decodeIfPresent(RGBColor.self, forKey: .secondaryTextOverride),
+            backgroundMode: backgroundMode,
+            keepAwakeDuringPlayback: container.decodeIfPresent(Bool.self, forKey: .keepAwakeDuringPlayback) ?? false,
+            screensaverPlayerEnabled: container.decodeIfPresent(Bool.self, forKey: .screensaverPlayerEnabled) ?? true,
+            nonLockscreenVisibility: container.decodeIfPresent(Bool.self, forKey: .nonLockscreenVisibility) ?? true,
+            contextualLocationCardsEnabled: container.decodeIfPresent(Bool.self, forKey: .contextualLocationCardsEnabled) ?? false,
+            displayConfiguration: container.decodeIfPresent(DisplayConfiguration.self, forKey: .displayConfiguration)
         )
     }
 }

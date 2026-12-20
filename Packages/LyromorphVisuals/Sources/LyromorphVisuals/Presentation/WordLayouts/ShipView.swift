@@ -16,7 +16,7 @@ struct ShipView: View {
                     .offset(y: reveal.offset)
             }
         }
-        .font(.system(size: fontSize, weight: .bold, design: .rounded))
+        .font(TypographyResolver.fittedFont(points: fontSize, weight: .bold, choice: frame.typography.font))
         .foregroundStyle(.white)
         .lineLimit(1)
         .minimumScaleFactor(0.2)
@@ -31,7 +31,8 @@ struct ShipView: View {
             viewport: frame.viewport,
             characterCount: characterCount,
             widthFactor: 1.65,
-            maximum: 72
+            maximum: 72,
+            typography: frame.typography
         )
     }
 }

@@ -6,6 +6,7 @@ import LyromorphLyrics
 
 struct SettingsView: View {
     let model: AppModel
+    @State private var selectedTab: SettingsTab = .general
     @State private var mediaUserToken = ""
     @State private var mediaTokenDirty = false
     @State private var llmAPIKey = ""
@@ -13,18 +14,35 @@ struct SettingsView: View {
     @State private var llmBaseURL = "http://localhost:11434"
 
     var body: some View {
-        TabView {
+        TabView(selection: $selectedTab) {
             general
                 .tabItem { Label("General", systemImage: "slider.horizontal.3") }
-            EdgeGlowSettingsPopover(config: Binding(
-                get: { model.settings.edgeGlow },
-                set: { model.settings.edgeGlow = $0 }
-            ))
-            .tabItem { Label("Edge Glow", systemImage: "sparkles") }
+                .tag(SettingsTab.general)
+            VisualSettingsPanel(
+                settings: Binding(
+                    get: { model.settings },
+                    set: { model.settings = $0 }
+                ),
+                onTestLyrics: {
+                    Task { @MainActor in
+                        model.requestTestLyricsPreview()
+                    }
+                },
+                onAdvancedSettings: {
+                    Task { @MainActor in
+                        selectedTab = .advanced
+                    }
+                }
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .tabItem { Label("Visuals", systemImage: "sparkles") }
+            .tag(SettingsTab.visuals)
             displays
                 .tabItem { Label("Displays", systemImage: "display.2") }
+                .tag(SettingsTab.displays)
             advanced
                 .tabItem { Label("Advanced", systemImage: "key") }
+                .tag(SettingsTab.advanced)
         }
         .padding(18)
         .frame(width: 650, height: 540)
@@ -81,10 +99,38 @@ struct SettingsView: View {
             ), in: 30...900, step: 30) {
                 Text("Idle timeout: \(Int(model.settings.screensaverTimeout / 60)) min")
             }
+            Toggle("Non-lockscreen Visibility", isOn: Binding(
+                get: { model.settings.nonLockscreenVisibility },
+                set: { model.settings.nonLockscreenVisibility = $0 }
+            ))
+            Toggle("Mirror content across enabled displays", isOn: Binding(
+                get: { model.resolvedDisplayConfiguration().mirrored },
+                set: { model.setDisplayMirrored($0) }
+            ))
+            let connectedDisplays = model.displays.connectedDisplays()
+            let displayLabels = DisplayLabeler.labels(for: connectedDisplays)
+            let displayConfig = model.resolvedDisplayConfiguration()
+            ForEach(connectedDisplays, id: \.id) { display in
+                Toggle(displayLabels[display.id] ?? display.name, isOn: Binding(
+                    get: { displayConfig.isEnabled(for: display.id, defaultEnabled: display.isMain) },
+                    set: { model.setDisplayEnabled($0, for: display.id) }
+                ))
+            }
             Toggle("Allow clock-only screensaver while paused", isOn: Binding(
                 get: { model.settings.allowScreensaverWhenPaused },
                 set: { model.settings.allowScreensaverWhenPaused = $0 }
             ))
+            Toggle("Keep screen awake during playback", isOn: Binding(
+                get: { model.settings.keepAwakeDuringPlayback },
+                set: { model.settings.keepAwakeDuringPlayback = $0 }
+            ))
+            Toggle("Lock screen player", isOn: Binding(
+                get: { model.settings.screensaverPlayerEnabled },
+                set: { model.settings.screensaverPlayerEnabled = $0 }
+            ))
+            Text(MenuBarContentView.screensaverHelpText)
+                .font(.caption)
+                .foregroundStyle(.secondary)
             LabeledContent("Global display shortcut") {
                 HStack {
                     Text(shortcutDescription)
@@ -136,6 +182,15 @@ struct SettingsView: View {
                     .onChange(of: llmAPIKey) { _, _ in llmKeyDirty = true }
                     .disabled(isHybridBusy)
                 Text("HTTPS required except local Ollama. Lyrics are sent only when enabled; successful results are cached once per track.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Section("Contextual location cards") {
+                Toggle("Enable MapKit lookup for place names", isOn: Binding(
+                    get: { model.settings.contextualLocationCardsEnabled },
+                    set: { model.settings.contextualLocationCardsEnabled = $0 }
+                ))
+                Text("Disabled by default. When enabled, only the detected place name is queried via MapKit (never full lyric lines or track metadata). Local landmarks continue working offline.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -201,6 +256,10 @@ struct SettingsView: View {
         result += shortcut.keyCode == 49 ? "Space" : "Key \(shortcut.keyCode)"
         return result
     }
+}
+
+private enum SettingsTab: Hashable {
+    case general, visuals, displays, advanced
 }
 
 private struct ShortcutRecorder: NSViewRepresentable {

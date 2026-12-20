@@ -4,8 +4,11 @@ import NaturalLanguage
 
 public struct LocalRuleEnrichmentProvider: EnrichmentProvider {
     public let id = "local-rules"
+    private let contextualSearch: ContextualLocationSearchService?
 
-    public init() {}
+    public init(contextualSearch: ContextualLocationSearchService? = nil) {
+        self.contextualSearch = contextualSearch
+    }
 
     public func enrich(track: TrackMetadata, lyrics: TimedTrackLyrics) async throws -> TrackEnrichment {
         var cues: [EnrichedCue] = []
@@ -21,6 +24,11 @@ public struct LocalRuleEnrichmentProvider: EnrichmentProvider {
             }
             if let landmark = landmark(in: line.text) {
                 cues.append(EnrichedCue(lineIndex: lineIndex, landmark: landmark))
+            } else if let contextualSearch,
+                      contextualSearch.isEnabled,
+                      let placeCandidate = ContextualLocationExtractor.placeCandidate(in: line.text),
+                      let found = await contextualSearch.lookup(placeName: placeCandidate, trackID: track.persistentID) {
+                cues.append(EnrichedCue(lineIndex: lineIndex, landmark: found))
             }
         }
 
