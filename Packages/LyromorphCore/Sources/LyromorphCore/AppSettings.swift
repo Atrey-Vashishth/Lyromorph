@@ -154,6 +154,12 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var nonLockscreenVisibility: Bool
     public var contextualLocationCardsEnabled: Bool
     public var displayConfiguration: DisplayConfiguration?
+    public var showRomanization: Bool
+    public var showMenuBarLyricTicker: Bool
+    public var showDiagnosticsHUD: Bool
+    public var batterySaverFramePacing: Bool
+    public var audioGain: AudioGainSettings
+    public var customSceneProfiles: [SceneProfile]
 
     public init(
         edgeGlow: EdgeGlowConfig = EdgeGlowConfig(),
@@ -178,7 +184,13 @@ public struct AppSettings: Codable, Hashable, Sendable {
         screensaverPlayerEnabled: Bool = true,
         nonLockscreenVisibility: Bool = true,
         contextualLocationCardsEnabled: Bool = false,
-        displayConfiguration: DisplayConfiguration? = nil
+        displayConfiguration: DisplayConfiguration? = nil,
+        showRomanization: Bool = false,
+        showMenuBarLyricTicker: Bool = false,
+        showDiagnosticsHUD: Bool = false,
+        batterySaverFramePacing: Bool = true,
+        audioGain: AudioGainSettings = AudioGainSettings(),
+        customSceneProfiles: [SceneProfile] = []
     ) {
         self.edgeGlow = edgeGlow
         self.selectedTheme = selectedTheme
@@ -203,6 +215,12 @@ public struct AppSettings: Codable, Hashable, Sendable {
         self.nonLockscreenVisibility = nonLockscreenVisibility
         self.contextualLocationCardsEnabled = contextualLocationCardsEnabled
         self.displayConfiguration = displayConfiguration
+        self.showRomanization = showRomanization
+        self.showMenuBarLyricTicker = showMenuBarLyricTicker
+        self.showDiagnosticsHUD = showDiagnosticsHUD
+        self.batterySaverFramePacing = batterySaverFramePacing
+        self.audioGain = audioGain
+        self.customSceneProfiles = customSceneProfiles
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -212,6 +230,8 @@ public struct AppSettings: Codable, Hashable, Sendable {
         case typography, autoSyncColors, lyricTextOverride, highlightOverride, secondaryTextOverride
         case backgroundMode, keepAwakeDuringPlayback, screensaverPlayerEnabled
         case nonLockscreenVisibility, contextualLocationCardsEnabled, displayConfiguration
+        case showRomanization, showMenuBarLyricTicker, showDiagnosticsHUD
+        case batterySaverFramePacing, audioGain, customSceneProfiles
     }
 
     public init(from decoder: Decoder) throws {
@@ -248,7 +268,13 @@ public struct AppSettings: Codable, Hashable, Sendable {
             screensaverPlayerEnabled: container.decodeIfPresent(Bool.self, forKey: .screensaverPlayerEnabled) ?? true,
             nonLockscreenVisibility: container.decodeIfPresent(Bool.self, forKey: .nonLockscreenVisibility) ?? true,
             contextualLocationCardsEnabled: container.decodeIfPresent(Bool.self, forKey: .contextualLocationCardsEnabled) ?? false,
-            displayConfiguration: container.decodeIfPresent(DisplayConfiguration.self, forKey: .displayConfiguration)
+            displayConfiguration: container.decodeIfPresent(DisplayConfiguration.self, forKey: .displayConfiguration),
+            showRomanization: container.decodeIfPresent(Bool.self, forKey: .showRomanization) ?? false,
+            showMenuBarLyricTicker: container.decodeIfPresent(Bool.self, forKey: .showMenuBarLyricTicker) ?? false,
+            showDiagnosticsHUD: container.decodeIfPresent(Bool.self, forKey: .showDiagnosticsHUD) ?? false,
+            batterySaverFramePacing: container.decodeIfPresent(Bool.self, forKey: .batterySaverFramePacing) ?? true,
+            audioGain: container.decodeIfPresent(AudioGainSettings.self, forKey: .audioGain) ?? AudioGainSettings(),
+            customSceneProfiles: container.decodeIfPresent([SceneProfile].self, forKey: .customSceneProfiles) ?? []
         )
     }
 }

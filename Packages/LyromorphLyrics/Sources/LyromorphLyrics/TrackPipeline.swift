@@ -22,6 +22,9 @@ public struct LyricsCoordinator: Sendable {
     public var preferredProviderID: String? { providers.first?.id }
 
     public func shouldRefresh(cachedLyrics: TimedTrackLyrics) -> Bool {
+        if cachedLyrics.providerID == LocalLyricsImporter.providerID {
+            return false
+        }
         guard let preferred = providers.first else { return false }
         let cachedPriority = providers.first { $0.id == cachedLyrics.providerID }?.priority
             ?? (cachedLyrics.providerID == "apple-ttml" ? 200 : cachedLyrics.providerID == "lrclib" ? 100 : 0)
@@ -114,7 +117,11 @@ public actor TrackPipeline {
                 }
                 let enrichment = try await self.enrich(track: track, lyrics: lyrics)
                 try Task.checkCancellation()
-                let data = CachedTrackData(lyrics: lyrics, enrichment: enrichment)
+                let data = CachedTrackData(
+                    lyrics: lyrics,
+                    enrichment: enrichment,
+                    lyricTimingOffset: cached?.lyricTimingOffset ?? 0
+                )
                 if self.shouldCache(data, replacing: cached) {
                     try? await self.cache.save(data, for: track)
                 }

@@ -16,6 +16,7 @@ final class AppModel {
     @ObservationIgnored let audioEngine: AudioAnalysisEngine
     @ObservationIgnored let displaySleep: DisplaySleepController
     @ObservationIgnored let updateChecker: UpdateChecker
+    @ObservationIgnored private let powerStateMonitor: PowerStateMonitor
     @ObservationIgnored private let cache: DiskTrackCacheStore
     @ObservationIgnored private let secrets: KeychainSecretsStore
     @ObservationIgnored private var pipeline: TrackPipeline
@@ -62,6 +63,9 @@ final class AppModel {
                     settings.backgroundMode = synced
                 }
             }
+            if oldValue.audioGain != settings.audioGain {
+                frameState.audio = settings.audioGain.apply(to: lastRawAudioSnapshot)
+            }
         }
     }
     private(set) var frameState: VisualizerFrameState
@@ -79,6 +83,10 @@ final class AppModel {
     var showingGlowSettings = false
     var showingLicense = false
     var showingUpdateCheck = false
+    var showingQuickSwitcher = false
+    var importLyricsStatus = ""
+    private(set) var currentLyricTimingOffset: TimeInterval = 0
+    private(set) var deliveredFPS: Double = 0
     private(set) var testLyricsRequestID = 0
     private(set) var isCheckingForUpdates = false
     private(set) var updateCheckResult: UpdateCheckResult?
@@ -96,6 +104,8 @@ final class AppModel {
     @ObservationIgnored private var paletteAnimation: PaletteInterpolator?
     @ObservationIgnored private var credentialOperations = LatestOperation()
     @ObservationIgnored private var favoriteOperations = LatestOperation()
+    @ObservationIgnored private var lastRawAudioSnapshot: AudioEnergySnapshot = .zero
+    @ObservationIgnored private var lastFrameTickAt: TimeInterval?
 
     init(
         defaults: UserDefaults = .standard,
@@ -104,13 +114,15 @@ final class AppModel {
         cacheDirectory: URL? = nil,
         legacyCacheDirectory: URL? = nil,
         displaySleep: DisplaySleepController? = nil,
-        updateChecker: UpdateChecker = UpdateChecker()
+        updateChecker: UpdateChecker = UpdateChecker(),
+        powerStateMonitor: PowerStateMonitor = PowerStateMonitor()
     ) {
         self.defaults = defaults
         self.musicCoordinator = musicCoordinator ?? MusicPlaybackCoordinator()
         self.audioEngine = AudioAnalysisEngine()
         self.displaySleep = displaySleep ?? DisplaySleepController()
         self.updateChecker = updateChecker
+        self.powerStateMonitor = powerStateMonitor
         let cache = DiskTrackCacheStore(directory: cacheDirectory, legacyDirectory: legacyCacheDirectory)
         self.cache = cache
         self.secrets = KeychainSecretsStore()
@@ -195,11 +207,19 @@ final class AppModel {
         state.showsClock = settings.showsClock
         state.typography = settings.typography
         state.backgroundMode = settings.backgroundMode
+        state.lyrics = frameState.lyrics?.shifted(by: currentLyricTimingOffset)
         let allowsMotion = MotionPolicy.allowsAmbientMotion(
             systemReducedMotion: systemReduceMotion,
             userPaused: settings.ambientMotionPaused
         )
         state.allowsAmbientMotion = allowsMotion
+        let targetFPS = currentTargetFPS(allowsMotion: allowsMotion)
+        state.targetFPS = targetFPS
+        state.showRomanization = settings.showRomanization
+        state.showDiagnosticsHUD = settings.showDiagnosticsHUD
+        state.diagnostics = settings.showDiagnosticsHUD
+            ? currentDiagnosticsSnapshot(allowsMotion: allowsMotion)
+            : nil
         let basePalette: ColorPalette
         if let paletteAnimation {
             basePalette = paletteAnimation.palette(at: CACurrentMediaTime(), allowsMotion: allowsMotion)
@@ -223,7 +243,142 @@ final class AppModel {
         } else {
             frameTask?.cancel()
             frameTask = nil
+            lastFrameTickAt = nil
+            deliveredFPS = 0
         }
+    }
+
+    var allSceneProfiles: [SceneProfile] {
+        SceneProfile.builtInProfiles + settings.customSceneProfiles
+    }
+
+    func applySceneProfile(_ profile: SceneProfile) {
+        settings = profile.applied(to: settings)
+    }
+
+    @discardableResult
+    func saveCurrentAsSceneProfile(name: String) -> SceneProfile? {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let profile = SceneProfile(
+            id: "custom-\(UUID().uuidString)",
+            name: trimmed,
+            theme: settings.selectedTheme,
+            backgroundMode: settings.backgroundMode,
+            showsClock: settings.showsClock,
+            edgeGlowEnabled: settings.edgeGlow.isEnabled,
+            edgeGlowStyle: settings.edgeGlow.animationStyle,
+            isBuiltIn: false
+        )
+        settings.customSceneProfiles.append(profile)
+        return profile
+    }
+
+    func deleteSceneProfile(id: String) {
+        settings.customSceneProfiles.removeAll { $0.id == id && !$0.isBuiltIn }
+    }
+
+    func presentQuickSwitcher() {
+        showingQuickSwitcher = true
+        presentControlWindow()
+    }
+
+    func adjustLyricTimingOffset(by delta: TimeInterval) {
+        let updated = currentLyricTimingOffset + delta
+        Task { await setLyricTimingOffset(updated) }
+    }
+
+    func resetLyricTimingOffset() {
+        Task { await setLyricTimingOffset(0) }
+    }
+
+    func setLyricTimingOffset(_ offset: TimeInterval) async {
+        let clamped = CachedTrackData.clampTimingOffset(offset)
+        let rounded = (clamped * 1_000.0).rounded() / 1_000.0
+        currentLyricTimingOffset = rounded
+        guard let track = playback.track else { return }
+        let existing = try? await cache.load(for: track)
+        let lyrics = existing?.lyrics ?? frameState.lyrics ?? TimedTrackLyrics(lines: [], quality: .unsynced, providerID: "none")
+        let enrichment = existing?.enrichment ?? frameState.enrichment ?? TrackEnrichment(cues: [], providerID: "none")
+        let updatedData = CachedTrackData(
+            lyrics: lyrics,
+            enrichment: enrichment,
+            lyricTimingOffset: rounded
+        )
+        try? await cache.save(updatedData, for: track)
+    }
+
+    func importLocalLyrics(from url: URL) async throws {
+        guard let track = playback.track else {
+            throw LocalLyricsImportError.unparseable("No active track is playing.")
+        }
+        let imported = try LocalLyricsImporter.importFile(at: url, track: track)
+        let enrichmentProvider = LocalRuleEnrichmentProvider()
+        let enrichment = (try? await enrichmentProvider.enrich(track: track, lyrics: imported))
+            ?? TrackEnrichment(cues: [], providerID: "local-rules")
+        let data = CachedTrackData(
+            lyrics: imported,
+            enrichment: enrichment,
+            lyricTimingOffset: currentLyricTimingOffset
+        )
+        try await cache.save(data, for: track)
+        frameState.lyrics = imported
+        frameState.enrichment = enrichment
+        importLyricsStatus = "Imported \(url.lastPathComponent)"
+    }
+
+    func importLocalLyricsFromUI(url: URL) async {
+        do {
+            try await importLocalLyrics(from: url)
+        } catch {
+            importLyricsStatus = error.localizedDescription
+        }
+    }
+
+    func currentTargetFPS(allowsMotion: Bool) -> Int {
+        let power = powerStateMonitor.currentState()
+        return PowerPacingPolicy.targetFPS(
+            allowsMotion: allowsMotion,
+            isLowPowerMode: power.isLowPowerMode,
+            isOnBattery: power.isOnBattery,
+            batterySaverEnabled: settings.batterySaverFramePacing
+        )
+    }
+
+    func currentDiagnosticsSnapshot(allowsMotion: Bool) -> DiagnosticsSnapshot {
+        let power = powerStateMonitor.currentState()
+        let targetFPS = PowerPacingPolicy.targetFPS(
+            allowsMotion: allowsMotion,
+            isLowPowerMode: power.isLowPowerMode,
+            isOnBattery: power.isOnBattery,
+            batterySaverEnabled: settings.batterySaverFramePacing
+        )
+        let fps = isVisible ? min(Double(targetFPS), deliveredFPS) : 0
+        return DiagnosticsSnapshot(
+            deliveredFPS: fps,
+            targetFPS: targetFPS,
+            audioSource: frameState.audio.isFallbackAmbient ? "Ambient Fallback" : "Live Tap",
+            powerMode: power.label,
+            lyricOffsetSeconds: currentLyricTimingOffset,
+            lyricsProvider: frameState.lyrics?.providerID ?? "none"
+        )
+    }
+
+    var activeMenuBarTicker: String? {
+        guard settings.showMenuBarLyricTicker,
+              playback.isPlaying,
+              let lyrics = frameState.lyrics?.shifted(by: currentLyricTimingOffset),
+              lyrics.quality != .instrumental,
+              let lineIndex = LyricsTimeline.activeLine(in: lyrics, at: playback.position),
+              lineIndex < lyrics.lines.count else {
+            return nil
+        }
+        return MenuBarTickerFormatter.format(line: lyrics.lines[lineIndex].text)
+    }
+
+    internal func handleAudioSnapshotForTesting(_ snapshot: AudioEnergySnapshot) {
+        lastRawAudioSnapshot = snapshot
+        frameState.audio = settings.audioGain.apply(to: snapshot)
     }
 
     func resolvedDisplayConfiguration() -> DisplayConfiguration {
@@ -588,7 +743,8 @@ final class AppModel {
         audioTask = Task { [weak self] in
             guard let self else { return }
             for await snapshot in self.audioEngine.snapshots {
-                self.frameState.audio = snapshot
+                self.lastRawAudioSnapshot = snapshot
+                self.frameState.audio = self.settings.audioGain.apply(to: snapshot)
                 self.audioPermission = self.audioEngine.capturePermission
             }
         }
@@ -608,6 +764,7 @@ final class AppModel {
                     guard trackID == self.currentTrackID else { continue }
                     self.frameState.lyrics = data.lyrics
                     self.frameState.enrichment = data.enrichment
+                    self.currentLyricTimingOffset = data.lyricTimingOffset
                 case let .failed(trackID, message):
                     guard trackID == self.currentTrackID else { continue }
                     self.connectionTestStatus = message
@@ -637,6 +794,8 @@ final class AppModel {
         }
         currentTrackID = trackID
         currentArtworkData = newArtwork
+        currentLyricTimingOffset = 0
+        importLyricsStatus = ""
         frameState.lyrics = nil
         frameState.enrichment = nil
         guard let track = resolved.track else {
@@ -676,12 +835,25 @@ final class AppModel {
                     )
                     self.frameState.palette = paletteAnimation.palette(at: CACurrentMediaTime(), allowsMotion: allowsMotion)
                 }
+                let now = CACurrentMediaTime()
+                if let lastTick = self.lastFrameTickAt {
+                    let delta = now - lastTick
+                    if delta > 0.001 {
+                        let instantFPS = 1.0 / delta
+                        self.deliveredFPS = self.deliveredFPS == 0
+                            ? instantFPS
+                            : (self.deliveredFPS * 0.8 + instantFPS * 0.2)
+                    }
+                }
+                self.lastFrameTickAt = now
                 let allowsMotion = MotionPolicy.allowsAmbientMotion(
                     systemReducedMotion: self.systemReduceMotion,
                     userPaused: self.settings.ambientMotionPaused,
                     isActive: self.isVisible
                 )
-                try? await Task.sleep(for: .milliseconds(allowsMotion ? 8 : 33))
+                let targetFPS = self.currentTargetFPS(allowsMotion: allowsMotion)
+                let intervalMs = PowerPacingPolicy.frameLoopIntervalMilliseconds(targetFPS: targetFPS)
+                try? await Task.sleep(for: .milliseconds(intervalMs))
             }
         }
     }

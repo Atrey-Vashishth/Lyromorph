@@ -18,7 +18,7 @@ public struct MetalEdgeGlowView: NSViewRepresentable {
         let metal = SharedMetalContext.shared
         let view = PassthroughMTKView(frame: .zero, device: metal?.device)
         view.clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
-        view.preferredFramesPerSecond = 120
+        view.preferredFramesPerSecond = MetalFramePacing.clampedFPS(state.targetFPS)
         view.enableSetNeedsDisplay = false
         view.layer?.isOpaque = false
         if let metal, let renderer = EdgeGlowRenderer(metal: metal) {
@@ -30,6 +30,10 @@ public struct MetalEdgeGlowView: NSViewRepresentable {
     }
 
     public func updateNSView(_ view: PassthroughMTKView, context: Context) {
+        let clampedFPS = MetalFramePacing.clampedFPS(state.targetFPS)
+        if view.preferredFramesPerSecond != clampedFPS {
+            view.preferredFramesPerSecond = clampedFPS
+        }
         let active = isActive && state.edgeGlow.isEnabled
         let changed = context.coordinator.renderer?.update(
             state: state,

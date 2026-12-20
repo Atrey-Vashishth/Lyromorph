@@ -12,6 +12,7 @@ struct SettingsView: View {
     @State private var llmAPIKey = ""
     @State private var llmKeyDirty = false
     @State private var llmBaseURL = "http://localhost:11434"
+    @State private var newSceneProfileName = ""
 
     var body: some View {
         TabView(selection: $selectedTab) {
@@ -78,6 +79,80 @@ struct SettingsView: View {
                 set: { model.settings.showDockIcon = $0 }
             ))
             Button("Run Permission Setup") { model.presentOnboarding() }
+
+            Section("Lyrics & Display") {
+                Toggle("Show romanized lyric subtitles", isOn: Binding(
+                    get: { model.settings.showRomanization },
+                    set: { model.settings.showRomanization = $0 }
+                ))
+                Toggle("Show active lyric in menu bar", isOn: Binding(
+                    get: { model.settings.showMenuBarLyricTicker },
+                    set: { model.settings.showMenuBarLyricTicker = $0 }
+                ))
+                Toggle("Show diagnostics HUD", isOn: Binding(
+                    get: { model.settings.showDiagnosticsHUD },
+                    set: { model.settings.showDiagnosticsHUD = $0 }
+                ))
+                Toggle("Battery-aware frame pacing (30 FPS on battery)", isOn: Binding(
+                    get: { model.settings.batterySaverFramePacing },
+                    set: { model.settings.batterySaverFramePacing = $0 }
+                ))
+            }
+
+            Section("Audio Reactivity") {
+                Slider(
+                    value: Binding(
+                        get: { model.settings.audioGain.sensitivity },
+                        set: { model.settings.audioGain.sensitivity = $0 }
+                    ),
+                    in: AudioGainSettings.sensitivityRange,
+                    step: 0.05
+                ) {
+                    Text("Audio sensitivity: \(String(format: "%.2fx", model.settings.audioGain.sensitivity))")
+                }
+                Slider(
+                    value: Binding(
+                        get: { model.settings.audioGain.noiseGate },
+                        set: { model.settings.audioGain.noiseGate = $0 }
+                    ),
+                    in: AudioGainSettings.noiseGateRange,
+                    step: 0.01
+                ) {
+                    Text("Noise gate: \(String(format: "%.2f", model.settings.audioGain.noiseGate))")
+                }
+                Button("Reset Audio Tuning") {
+                    model.settings.audioGain = AudioGainSettings()
+                }
+            }
+
+            Section("Scene Profiles") {
+                HStack {
+                    TextField("New scene profile name", text: $newSceneProfileName)
+                    Button("Save Current Scene") {
+                        if model.saveCurrentAsSceneProfile(name: newSceneProfileName) != nil {
+                            newSceneProfileName = ""
+                        }
+                    }
+                    .disabled(newSceneProfileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                ForEach(model.allSceneProfiles) { profile in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(profile.name)
+                            Text("\(profile.theme.displayName) · \(profile.backgroundMode.displayName)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Apply") { model.applySceneProfile(profile) }
+                        if !profile.isBuiltIn {
+                            Button("Delete", role: .destructive) {
+                                model.deleteSceneProfile(id: profile.id)
+                            }
+                        }
+                    }
+                }
+            }
         }
         .formStyle(.grouped)
     }

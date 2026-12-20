@@ -1,7 +1,36 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 import LyromorphCore
 import LyromorphVisuals
+
+@MainActor
+func formattedLyricOffset(_ offset: TimeInterval) -> String {
+    let ms = Int((offset * 1_000.0).rounded())
+    if ms == 0 { return "0 ms" }
+    return ms > 0 ? "+\(ms) ms" : "\(ms) ms"
+}
+
+@MainActor
+func presentLyricsImportPanel(for model: AppModel) {
+    let panel = NSOpenPanel()
+    panel.allowsMultipleSelection = false
+    panel.canChooseDirectories = false
+    panel.canChooseFiles = true
+    var types: [UTType] = []
+    if let lrc = UTType(filenameExtension: "lrc") { types.append(lrc) }
+    if let ttml = UTType(filenameExtension: "ttml") { types.append(ttml) }
+    if !types.isEmpty {
+        panel.allowedContentTypes = types
+    }
+    panel.prompt = "Import Lyrics"
+    panel.title = "Import Local Lyrics (.lrc / .ttml)"
+    if panel.runModal() == .OK, let url = panel.url {
+        Task { @MainActor in
+            await model.importLocalLyricsFromUI(url: url)
+        }
+    }
+}
 
 @MainActor
 struct MenuBarActions {
@@ -141,6 +170,43 @@ struct MenuBarContentView: View {
                 model.toggleDedicatedDisplay()
             }
             Button("Activate Screensaver Now") { model.activateScreensaver() }
+            Button("Quick Switcher…") { model.presentQuickSwitcher() }
+
+            Divider()
+
+            Menu("Scene Profiles") {
+                ForEach(model.allSceneProfiles) { profile in
+                    Button(profile.name) { model.applySceneProfile(profile) }
+                }
+                Divider()
+                Button("Save Current Scene") {
+                    let count = model.settings.customSceneProfiles.count + 1
+                    model.saveCurrentAsSceneProfile(name: "Scene \(count)")
+                }
+            }
+
+            Menu("Lyric Sync") {
+                Text("Offset: \(formattedLyricOffset(model.currentLyricTimingOffset))")
+                Divider()
+                Button("Earlier (-50 ms)") { model.adjustLyricTimingOffset(by: -CachedTrackData.timingOffsetStep) }
+                Button("Later (+50 ms)") { model.adjustLyricTimingOffset(by: CachedTrackData.timingOffsetStep) }
+                Button("Reset Offset") { model.resetLyricTimingOffset() }
+                Divider()
+                Button("Import Lyrics (.lrc/.ttml)…") { presentLyricsImportPanel(for: model) }
+            }
+
+            Toggle("Menu-Bar Lyric Ticker", isOn: Binding(
+                get: { model.settings.showMenuBarLyricTicker },
+                set: { model.settings.showMenuBarLyricTicker = $0 }
+            ))
+            Toggle("Romanized Subtitles", isOn: Binding(
+                get: { model.settings.showRomanization },
+                set: { model.settings.showRomanization = $0 }
+            ))
+            Toggle("Diagnostics HUD", isOn: Binding(
+                get: { model.settings.showDiagnosticsHUD },
+                set: { model.settings.showDiagnosticsHUD = $0 }
+            ))
 
             Divider()
 

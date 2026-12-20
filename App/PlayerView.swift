@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 import LyromorphCore
 import LyromorphVisuals
 
@@ -137,6 +138,26 @@ struct PlayerView: View {
             )
             .frame(height: 520)
         }
+        .sheet(isPresented: Binding(
+            get: { model.showingQuickSwitcher },
+            set: { model.showingQuickSwitcher = $0 }
+        )) {
+            QuickSwitcherView(
+                profiles: model.allSceneProfiles,
+                onSelectProfile: { model.applySceneProfile($0) },
+                onSelectTheme: { model.settings.selectedTheme = $0 },
+                onDismiss: { model.showingQuickSwitcher = false }
+            )
+        }
+        .background {
+            Button("Quick Switcher") { model.presentQuickSwitcher() }
+                .keyboardShortcut("k", modifiers: .command)
+                .opacity(0)
+                .accessibilityHidden(true)
+        }
+        .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+            handleLyricsDrop(providers: providers)
+        }
     }
 
     private var allowsMotion: Bool {
@@ -262,12 +283,29 @@ struct PlayerView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 20)
                 if let caption = activeCaption(in: frame) {
-                    Text(caption)
-                        .font(.callout)
-                        .foregroundStyle(.white.opacity(0.72))
+                    VStack(spacing: 2) {
+                        Text(caption)
+                            .font(.callout)
+                            .foregroundStyle(.white.opacity(0.72))
+                            .lineLimit(1)
+                        if model.settings.showRomanization, let romanized = LyricRomanizer.romanize(caption) {
+                            Text(romanized)
+                                .font(.caption)
+                                .foregroundStyle(.white.opacity(0.55))
+                                .lineLimit(1)
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .transition(.opacity)
+                }
+                if !model.importLyricsStatus.isEmpty {
+                    Text(model.importLyricsStatus)
+                        .font(.caption2)
+                        .foregroundStyle(.white.opacity(0.7))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 3)
+                        .background(.white.opacity(0.1), in: Capsule())
                         .lineLimit(1)
-                        .padding(.horizontal, 20)
-                        .transition(.opacity)
                 }
                 PlayerTransport(
                     model: model,
@@ -420,6 +458,29 @@ struct PlayerView: View {
 
     private var optionsMenu: some View {
         Menu {
+            Button("Quick Switcher… (⌘K)") { model.presentQuickSwitcher() }
+            Menu("Scene Profiles") {
+                ForEach(model.allSceneProfiles) { profile in
+                    Button(profile.name) { model.applySceneProfile(profile) }
+                }
+            }
+            Divider()
+            Menu("Lyric Sync (\(formattedLyricOffset(model.currentLyricTimingOffset)))") {
+                Button("Earlier (-50 ms)") { model.adjustLyricTimingOffset(by: -CachedTrackData.timingOffsetStep) }
+                Button("Later (+50 ms)") { model.adjustLyricTimingOffset(by: CachedTrackData.timingOffsetStep) }
+                Button("Reset Offset (0 ms)") { model.resetLyricTimingOffset() }
+                Divider()
+                Button("Import Lyrics (.lrc/.ttml)…") { presentLyricsImportPanel(for: model) }
+            }
+            Toggle("Romanized Subtitles", isOn: Binding(
+                get: { model.settings.showRomanization },
+                set: { model.settings.showRomanization = $0 }
+            ))
+            Toggle("Diagnostics HUD", isOn: Binding(
+                get: { model.settings.showDiagnosticsHUD },
+                set: { model.settings.showDiagnosticsHUD = $0 }
+            ))
+            Divider()
             Menu("Theme") {
                 ForEach(PresentationCatalog.availableSections, id: \.id) { section in
                     Section(section.title) {
@@ -464,6 +525,25 @@ struct PlayerView: View {
         guard let lyrics = frame.lyrics,
               let index = LyricsTimeline.activeLine(in: lyrics, at: frame.playback.position) else { return nil }
         return lyrics.lines[index].text
+    }
+
+    private func handleLyricsDrop(providers: [NSItemProvider]) -> Bool {
+        guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }) else {
+            return false
+        }
+        provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+            let url: URL?
+            if let data = item as? Data {
+                url = URL(dataRepresentation: data, relativeTo: nil)
+            } else {
+                url = item as? URL
+            }
+            guard let fileURL = url else { return }
+            Task { @MainActor in
+                await model.importLocalLyricsFromUI(url: fileURL)
+            }
+        }
+        return true
     }
 
     private func cardArtworkSize(for frame: VisualizerFrameState) -> CGFloat {

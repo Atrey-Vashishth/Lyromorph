@@ -23,7 +23,8 @@ struct VisualView: View {
                     palette: frame.palette,
                     audio: frame.audio,
                     allowsMotion: frame.allowsAmbientMotion,
-                    time: frame.playbackPosition
+                    time: frame.playbackPosition,
+                    targetFPS: frame.targetFPS
                 )
                 .opacity(0.86)
                 .ignoresSafeArea()
