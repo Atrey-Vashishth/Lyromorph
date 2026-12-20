@@ -21,11 +21,14 @@ Without `DEVELOPMENT_TEAM`, the generated-project build disables code signing. S
 
 ## Acceptance Evidence
 
-- **163 deterministic tests passed with zero failures**; five opt-in tests are discovered and skipped by default.
-- Latest opt-in run: live LRCLIB and ambient fallback **PASSED**; Music Automation permission and second-display checks **SKIPPED** for unavailable prerequisites. Keyboard traversal **SKIPPED** because the test host could not activate a key control window.
-- **UNVERIFIED:** manual visual acceptance of the presentation styles, VoiceOver, physical multi-display behavior, live MapKit rendering, live Apple TTML/LLM providers, long-run idle CPU/RSS, real Developer ID notarization, and clean-account Gatekeeper acceptance.
+- **253 XCTest tests executed: 245 deterministic passed, 8 opt-in skipped, 0 failures** (`LyromorphCoreTests` 28/28, `LyromorphMusicBridgeTests` 15/15, `LyromorphAudioTests` 11/11, `LyromorphLyricsTests` 44/44, `LyromorphVisualsTests` 86/86, `LyromorphAppTests` 69 executed / 61 passed / 8 skipped).
+- **Live opt-in run (`LYROMORPH_INTERACTIVE=1`) on macOS 27.4 / Apple M4 (10 cores, 16 GB RAM, 2560 × 1664 Retina notched display): 5/8 passed, 3/8 skipped, 0 failures.** Passed: ambient audio fallback, real hardware notch safe-area geometry (`top=37.5 pt`, `notchWidth=208 pt`), live LRCLIB lookup, live MapKit `MKLocalSearch` (`Kyoto`), and live GitHub releases endpoint handling. Skipped for missing host prerequisites: multi-display mirror (single display), Music playback state (Automation permission not granted), keyboard traversal (headless test host cannot activate key window).
+- **Offscreen GPU & visual inspection:** All 7 Metal shaders (`EdgeGlow` notched + fallback, `AmbientCanvas`, `FluidAura`, `AuroraTerrain`, `VoxelSpectrum`, `RidgelineWaves`, `FisheyeBlur` sharp + 12-sample disc) rendered real pixels on Apple M4 GPU and were visually inspected; SwiftUI contact sheets rendered and inspected for landscape and portrait layouts (fixed `FluidAura` center pinch, `RidgelineWaves` band interpolation, `FisheyeBlur` golden-angle disc, `BranchesView` top label, `MailStyleView` singularization/header wrap, `NotesStyleView`/`NotificationsStyleView` header wrap).
+- **Live launch & clean-copy packaging:** Clean-copy `Scripts/package-app.sh` passed codesign/`Info.plist`/DMG CRC32 checks; launching `build/Lyromorph.app` (`PID 48106`) measured `0.0–11.9%` one-core `%CPU`, `88,816–118,064 KiB` RSS (~`87–115 MB`), `8–13` threads, exited cleanly, and left zero crash reports.
+- **Release gate:** Release build, hardened-runtime ad-hoc codesign, `Info.plist` lint, bundled `LICENSE.txt`/icon/Metal shader resources check, mocked notarization command-flow test, and DMG CRC32 verification all passed via `Scripts/verify-release.sh`.
+- **UNVERIFIED (missing host prerequisites / credentials):** physical multi-display/portrait/reconnect testing, live Apple Music Favorite scripting & Automation prompt, VoiceOver audio audit, interactive keyboard window activation, live Apple TTML/LLM providers, active-playback delivered 60–120 FPS / energy / end-to-end latency profiling, real Developer ID notarization, and clean-account Gatekeeper acceptance.
 
-The presentation matrix renders each of the 31 original native SwiftUI styles at 640 × 360 with ambient motion enabled and disabled, then renders empty and instrumental fixtures. It also verifies 35 available picker entries and the distinct classic/new Constellation identities. Non-nil `ImageRenderer` output is not manual visual, VoiceOver, physical-display, or live MapKit acceptance.
+The presentation matrix renders all 42 newer styles at 640 × 360 (landscape) and 360 × 640 (portrait) with ambient motion enabled and disabled, empty/instrumental fixtures, and max-scale narrow-viewport fixtures, plus all 46 themes on fast-word, missing-artwork, and backward-seek fixtures. It also verifies Metal shader compilation via `SharedMetalContext`, uniform struct strides (`AuroraTerrain` 80 B, `VoxelSpectrum` 208 B, `RidgelineWaves` 176 B, `FisheyeBlur` 48 B, `EdgeGlow` 128 B), bounded LRU caches, and distinct classic/new Constellation identities. Non-nil `ImageRenderer` output is not manual visual, VoiceOver, physical-display, or live MapKit acceptance.
 
 Never report an environmental skip as a pass.
 
@@ -63,12 +66,13 @@ On a clean macOS 15+ Apple Silicon user account:
 3. Complete Automation permission and verify current-track metadata/transport.
 4. Deny System Audio Recording and verify ambient fallback; re-enable it and verify FFT reactivity.
 5. Navigate every control with Tab and VoiceOver; verify labels, values, transport actions, sheets, and popovers.
-6. Exercise all 35 themes: four classic themes plus **Word Layouts**, **Stretch & Impact**, **Camera & Lens**, **Layers & Depth**, **Paper & Print**, and **Interfaces & Scenes**. Cover fast vocals, long lines, empty/instrumental gaps, and normal/reduced motion.
-7. Test single, mirrored, and split displays, including monitor reconnect.
-8. Verify idle activation, paused clock-only mode, 12-point dismissal, and display-sleep assertion release.
-9. Skip rapidly across tracks and confirm no stale lyrics or retained MapKit cards.
-10. Hide all windows and verify audio/Metal work stops and idle CPU remains low.
-11. Quit and relaunch to confirm settings and cache restore correctly.
+6. Exercise all **46 themes**: four classic themes (including upgraded Constellation) plus **Word Layouts** (9), **Stretch & Impact** (5), **Camera & Lens** (7), **Layers & Depth** (7), **Paper & Print** (5), and **Interfaces & Scenes** (9). Cover all four universal backgrounds, fast vocals, long lines, missing artwork, empty/instrumental gaps, backward seeks, and normal/reduced motion.
+7. Test per-display enablement, **Mirror Content** (adopting main display and preserving independent assignments), independent per-screen style/background assignments, **Non-lockscreen Visibility** in-session hide/restore, portrait orientation, monitor reconnect, and physical notched-display edge safe area.
+8. Verify idle activation, paused clock-only mode, **Lock screen player** disabled behavior, 12-point dismissal, and **Keep Screen Awake** display-sleep assertion release on pause/stop/toggle-off/quit.
+9. Run `Scripts/profile-styles.sh` during active playback across classic, native, Fisheye, Aurora, Voxel, and Ridgeline styles; record hardware, displays, ProMotion state, one-core `%CPU`, RSS, and thread counts.
+10. Skip rapidly across tracks, toggle **Favorite**, test **Test Lyrics** isolation, check on-demand **Check for Updates…** / **License…**, and confirm no stale lyrics or retained MapKit cards.
+11. Hide all windows and verify audio/Metal work stops and idle CPU remains low.
+12. Quit and relaunch to confirm settings, display assignments, and cache restore correctly.
 
 Record any unverified hardware-specific result in the release notes instead of claiming it passed.
 

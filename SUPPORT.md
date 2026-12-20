@@ -14,7 +14,7 @@ Quit any older Lyromorph instance before opening a new build. Music must be runn
 
 1. Quit Lyromorph and reopen `build/Lyromorph.app`.
 2. Complete Permission Setup and choose **Launch Dedicated Display**.
-3. Check **Settings → Displays** for Single/Mirror/Split mode and display selection.
+3. Check **Settings → Displays** (or the menu-bar **Displays** submenu) for per-display enablement, **Mirror Content**, per-display style/background assignments, and **Non-lockscreen Visibility**.
 4. If an external monitor was disconnected, reconnect it and try again. Display changes are rebuilt automatically.
 
 ## “Play something in Apple Music” appears while music is playing
@@ -42,11 +42,20 @@ System Audio Recording permission may be denied or Music.app may not be outputti
 
 ## Presentation styles and reduced motion
 
-The picker preserves the four classic themes and adds 31 original native SwiftUI interpretations in six sections: **Word Layouts**, **Stretch & Impact**, **Camera & Lens**, **Layers & Depth**, **Paper & Print**, and **Interfaces & Scenes**. They use procedural drawing and system assets, not copied VoxelVerse code, previews, or assets.
+The picker preserves the four classic themes and provides **42 newer native SwiftUI/Metal styles** (**46 total**) across six sections: **Word Layouts**, **Stretch & Impact**, **Camera & Lens**, **Layers & Depth**, **Paper & Print**, and **Interfaces & Scenes**. This includes **Reticle**, **Strip**, **Branches**, **Halo**, **Native Design** (plus **Notes**, **Mail**, **Notifications**), **Ambient Lock Screen**, **Codestyle** (Voxel spectrum Metal terrain), **Codestyle Visual** (Ridgeline waves Metal shader), **Visual** (Aurora terrain Metal shader), and upgraded **Fisheye** / **Fisheye Visual** (pure playback-driven springs and bounded 64-entry CoreText/Metal blur layer). All styles use universal backgrounds (**Pure Black**, **Ambient Mesh**, **Full-Bleed Artwork**, **Fluid Artwork Mask**) and safe-area-aware edge glow with adjustable flow speed.
 
-Reduced motion keeps the active lyric and currently revealed words while removing camera travel, shaking, folding, spinning, scattering, and beat impacts. Empty lyrics and instrumental tracks use the native empty state instead of a presentation frame.
+Optional **Contextual location cards** (**Settings → Advanced**) is disabled by default; when enabled, it runs local NaturalLanguage entity tagging and sends only a detected place name to MapKit `MKLocalSearch`.
 
-The current full test run reports **163 deterministic tests passed** and five opt-in tests skipped. The presentation matrix checks non-nil `ImageRenderer` output for every new style with motion enabled and disabled, plus empty and instrumental fixtures. It does not establish visual quality, VoiceOver behavior, physical-display behavior, or live MapKit rendering; those paths remain **UNVERIFIED** pending manual acceptance.
+Reduced motion keeps the active lyric and currently revealed words while removing camera travel, shaking, folding, spinning, scattering, blur pulses, and beat impacts, and pauses continuous Metal rendering. Empty lyrics and instrumental tracks use the native empty state instead of a presentation frame.
+
+## Player, Screensaver, and Updates
+
+- **Player window:** **Open Lyromorph** opens the native player with **Card**, **Immersive**, and **Lyrics** views, Apple Music **Favorite**, a reusable **Visual Settings** panel (typography, HSV color overrides, edge glow), and **Test Lyrics** (an isolated synthetic fixture labeled `Preview — not Now Playing` that never mutates live playback, caches, or providers).
+- **Screensaver scope:** **Lock screen player** controls Lyromorph’s app-managed idle screensaver only — it never renders over or replaces the macOS login window. When disabled, idle activation shows only the clock (if enabled) or nothing at all.
+- **Keep Screen Awake:** when enabled, holds a macOS display-sleep assertion whenever Music is playing (even if windows are hidden) and releases it on pause, stop, toggle-off, or quit.
+- **Manual Updates & License:** **Check for Updates…** queries GitHub’s latest release endpoint only when you click it (no background checks or auto-install). **License…** displays the bundled Apache-2.0 license text.
+
+The presentation matrix checks non-nil `ImageRenderer` output for every new style with motion enabled and disabled, plus empty, instrumental, max-scale narrow-viewport, fast-word, missing-artwork, and backward-seek fixtures. `MetalOffscreenRenderTests` also renders real GPU pixels for all 7 Metal shaders on Apple Silicon. Physical multi-display setups, VoiceOver audio review, live Apple Music Favorite scripting, live Apple TTML/LLM providers, active-playback FPS/energy profiling, and Developer ID notarization still require manual/credentialed acceptance and remain **UNVERIFIED** where host prerequisites are absent.
 
 ## Reset cached lyrics and enrichment
 
@@ -72,13 +81,14 @@ LYROMORPH_INTERACTIVE=1 swift test --filter InteractiveAcceptanceTests
 
 Keyboard traversal is skipped when the host cannot activate a key window. Music playback is skipped when Automation permission is missing, Music is not running, or Music has no current track; a stopped player with a current track is valid. Mirrored-display checks are skipped on single-screen hosts. LRCLIB and ambient-audio checks return explicit results when available. Skips are not passes. VoiceOver and physical-display behavior still require manual acceptance.
 
-Optional idle profiling samples the newest running Lyromorph PID six times at five-second intervals:
+Optional live profiling samples the newest running Lyromorph PID (idle or style-specific CSV with hardware/display header and `%CPU` in macOS one-core units):
 
 ```bash
 Scripts/profile-idle.sh
+Scripts/profile-styles.sh [samples] [interval_seconds] [label]
 ```
 
-The script prints only PID, RSS, CPU percentage, and elapsed time. It does not kill the app or collect personal data. A non-zero exit means Lyromorph is not running.
+Both scripts print only process metrics (no personal data) and do not kill the app. `profile-styles.sh` exits with code `2` when Lyromorph is not running.
 
 ## Roll Back
 

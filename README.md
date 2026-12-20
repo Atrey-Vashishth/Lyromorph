@@ -6,7 +6,7 @@ Lyromorph is a native macOS companion for **Apple Music**. It turns Music.app pl
 
 Lyromorph was generated with AI coding tools under human maintainer direction. Architecture, licensing, and release decisions were reviewed iteratively by the maintainer and independent AI code/security reviewers. This is not a claim of comprehensive human code review.
 
-Automated verification executes **163 deterministic XCTest tests** with zero failures; five opt-in tests are discovered and skipped by default. Release packaging also runs in a fresh clone. Repository CI uses Swift 6.1.2/Xcode 16.4. The latest opt-in run passed live Music playback-state, LRCLIB, and ambient fallback checks. Keyboard activation and a second display were unavailable, so those checks skipped rather than passed. Manual visual acceptance of the presentation styles, VoiceOver, physical multi-display layouts, live MapKit rendering, live Apple TTML/LLM providers, long-run profiling, and Developer ID notarization remain **UNVERIFIED**.
+Automated verification executes **253 XCTest tests** (**245 deterministic passed**, **8 opt-in skipped**, **0 failures**): Core 28/28, MusicBridge 15/15, Audio 11/11, Lyrics 44/44, Visuals 86/86 (including real Apple M4 GPU offscreen pixel tests for all 7 Metal shaders), App 69 executed (61 passed, 8 opt-in skipped). Clean-copy packaging, Release build, hardened-runtime ad-hoc codesign, plist/LICENSE/icon/bundle checks, mocked notarization command flow, and DMG CRC32 verification all passed. In a live `LYROMORPH_INTERACTIVE=1` run on macOS 27.4 / Apple M4 (10 cores, 16 GB RAM, 2560 × 1664 Retina notched display), **5/8 passed**: ambient audio fallback, real hardware notch safe-area geometry (`top=37.5 pt`, `notchWidth=208 pt`), live LRCLIB lookup, live MapKit `MKLocalSearch` (`Kyoto`), and live GitHub releases endpoint handling; **3/8 skipped** for missing host prerequisites (single display, Apple Music Automation not granted, headless test host unable to activate a key window). Live `build/Lyromorph.app` idle launch profiling recorded `0.0–11.9%` one-core `%CPU`, ~`87–115 MB` RSS, clean AppleEvent exit, and zero crash logs. Repository CI uses Swift 6.1.2/Xcode 16.4. Remaining items without host prerequisites — second physical display, live Apple Music Favorite scripting, VoiceOver audio audit, interactive keyboard activation, live Apple TTML/LLM providers, active-playback multi-style FPS/energy profiling, and real Developer ID notarization / clean-account Gatekeeper acceptance — remain **UNVERIFIED**.
 
 ## Requirements
 
@@ -47,26 +47,32 @@ Lyromorph also appears in the menu bar. Enable **Settings → General → Show L
 
 ## Controls
 
-- Menu bar: theme picker, display mode, dedicated display, screensaver, and settings.
+- Player window (**Open Lyromorph**): native **Card**, **Immersive**, and **Lyrics** modes with artwork, title/artist, active-line caption, Apple Music **Favorite**, playback transport and scrubber, **Options**, **Lyrics** pill, translucent **Visual Settings** panel (7 fonts, text scale/reset, HSV color wheel, Auto Sync / manual color overrides / Reset Colors, edge glow controls), and isolated synthetic **Test Lyrics** preview (`Preview — not Now Playing`).
+- Menu bar: Open Lyromorph, style picker (46 total styles), **Displays** submenu (per-screen checkboxes, **Mirror Content**, per-display style/background, **Non-lockscreen Visibility**), dedicated display, screensaver, **Keep Screen Awake**, **Lock screen player** (Lyromorph screensaver only; not the macOS login window), font and text-size submenus, color controls, on-demand **Check for Updates…**, bundled **License…**, Settings, Permission Setup, Report a Bug, and Quit.
 - Default global shortcut: **⌥⌘Space** to toggle dedicated display.
-- Minimal player: previous, play/pause, next, progress scrubber, clock, backdrop, motion, and edge-glow controls.
-- Screensaver: activates after the configured idle interval while Music is playing. Paused clock-only mode is optional.
+- Screensaver: activates after the configured idle interval while Music is playing (or clock-only while paused if enabled). Disabling **Lock screen player** shows only the clock when enabled, or no idle overlay when the clock is also off. Lyromorph’s screensaver is an app-managed overlay, not the authenticated macOS login window.
 - Any key or mouse movement beyond 12 points dismisses screensaver mode.
 
 ## Lyric Presentation Families
 
-The picker keeps the four classic themes separate from 31 new styles in six families:
+The picker keeps the four classic themes (including upgraded Constellation with bounded four-point active-word sparkle and decaying word history) separate from **42 newer styles** across six families (**46 total styles**):
 
-- **Word Layouts:** six moving stacks, grids, and clusters.
+- **Word Layouts:** nine styles — Ship, Visual (Aurora terrain Metal shader), Scatter, Reel, Mosaic, Slant, Strip (aspect-ratio horizontal/vertical ticker), Branches (deterministic bounded tree), and Halo (radial ring with reduced-motion fallback).
 - **Stretch & Impact:** five stretch, bounce, and beat-impact treatments.
-- **Camera & Lens:** six angle, focus, and orbit treatments.
-- **Layers & Depth:** five outline, layered-type, and perspective treatments.
+- **Camera & Lens:** seven styles — Fisheye & Fisheye Visual (playback-driven pure spring depth/scale + GPU blur via bounded 64-entry CoreText/Metal texture cache), Glide, Iris, Follow Focus, Constellation, and Reticle (luminous vectors, crosshair, centered artwork).
+- **Layers & Depth:** seven styles — Echo, Prism, Hinge, Torque, Rush, Codestyle (instanced Voxel spectrum Metal terrain capped at 4,096 instances), and Codestyle Visual (monochrome Ridgeline waves Metal shader).
 - **Paper & Print:** five procedural page, ticket, and print treatments.
-- **Interfaces & Scenes:** four window, message, and scene treatments.
+- **Interfaces & Scenes:** nine styles — Portal, Storyboard, Script, Cutscene, Native Design (frosted/accent bubbles + optional opt-in contextual location cards), Notes, Mail, Notifications, and Ambient Lock Screen.
 
-All additions are original native SwiftUI interpretations built from procedural drawing and system assets. No VoxelVerse code, previews, or copied assets are included. Reduced motion preserves the active lyric and currently revealed words while removing camera travel, shaking, folding, spinning, scattering, and beat impacts. Empty lyrics and instrumental tracks retain the native empty state.
+Universal backgrounds (**Pure Black**, **Ambient Mesh**, **Full-Bleed Artwork**, and **Fluid Artwork Mask**) apply uniformly behind every style via `SharedMetalContext`. Audio analysis extracts 32 log-spaced smoothed spectrum bands (20 Hz–12 kHz) on the existing analysis timer while keeping the Core Audio IOProc untouched. All additions are original native SwiftUI and Metal interpretations built from procedural drawing and system assets. Reduced motion freezes ambient shader motion, removes parallax/spring/blur pulses, and preserves the active lyric and currently revealed words. Empty lyrics and instrumental tracks retain the native empty state.
 
-The `ImageRenderer` matrix covers every new style with motion enabled and disabled, plus empty and instrumental fixtures. It verifies image production, not manual visual quality or hardware behavior.
+The `ImageRenderer` matrix covers every newer style in landscape (640 × 360) and portrait (360 × 640), motion enabled and disabled, empty/instrumental, max-scale narrow viewport, and all 46 themes on fast-word, missing-artwork, and backward-seek fixtures. It verifies image production and layout invariants, not manual visual quality or hardware behavior.
+
+For repeatable live process profiling (CPU in one-core `%CPU` units, RSS in KiB, threads, and hardware/display header), launch Lyromorph and run:
+
+```bash
+Scripts/profile-styles.sh [samples] [interval_seconds] [label]
+```
 
 ## Privacy and Network Use
 
