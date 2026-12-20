@@ -102,12 +102,12 @@ struct ReticleView: View {
         return Canvas { graphics, size in
             guard count >= 2 else { return }
             let center = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
-            let points: [CGPoint] = (0..<count).map { index in
-                let angle = -Double.pi / 2 + (Double(index) / Double(max(1, count))) * 2 * .pi
-                return CGPoint(
-                    x: center.x + cos(angle) * radius,
-                    y: center.y + sin(angle) * radius
-                )
+            let points: [CGPoint] = (0..<count).map { index -> CGPoint in
+                let fraction = Double(index) / Double(max(1, count))
+                let angle = -Double.pi / 2.0 + fraction * 2.0 * Double.pi
+                let x: CGFloat = center.x + CGFloat(cos(angle)) * radius
+                let y: CGFloat = center.y + CGFloat(sin(angle)) * radius
+                return CGPoint(x: x, y: y)
             }
             var path = Path()
             path.move(to: points[0])

@@ -44,9 +44,12 @@ struct CodestyleView: View {
             let columns = bands.count
             let colWidth = size.width / CGFloat(max(1, columns))
             for col in 0..<columns {
-                let normalized = min(1, max(0.06, Double(bands[col])))
-                let barHeight = size.height * 0.36 * normalized
-                let rect = CGRect(x: CGFloat(col) * colWidth + 1, y: size.height - barHeight, width: max(2, colWidth - 2), height: barHeight)
+                let normalized: CGFloat = CGFloat(min(1.0, max(0.06, Double(bands[col]))))
+                let barHeight: CGFloat = size.height * 0.36 * normalized
+                let x: CGFloat = CGFloat(col) * colWidth + 1.0
+                let y: CGFloat = size.height - barHeight
+                let width: CGFloat = max(2.0, colWidth - 2.0)
+                let rect = CGRect(x: x, y: y, width: width, height: barHeight)
                 graphics.fill(Path(rect), with: .color(frame.palette.primary.swiftUIColor.opacity(0.22)))
             }
         }

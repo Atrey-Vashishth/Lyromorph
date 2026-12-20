@@ -10,8 +10,12 @@ struct HaloView: View {
 
     nonisolated static func angles(count: Int, rotation: Double) -> [Double] {
         guard count > 0 else { return [] }
-        return (0..<count).map { index in
-            -Double.pi / 2 + rotation + (Double(index) / Double(count)) * (2 * Double.pi)
+        let denominator = Double(count)
+        let baseAngle = -Double.pi / 2.0 + rotation
+        let fullTurn = 2.0 * Double.pi
+        return (0..<count).map { index -> Double in
+            let fraction = Double(index) / denominator
+            return baseAngle + fraction * fullTurn
         }
     }
 
