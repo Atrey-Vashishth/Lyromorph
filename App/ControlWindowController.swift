@@ -28,13 +28,18 @@ final class ControlWindowController: NSObject, NSWindowDelegate {
         }
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 360, height: 560),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 600),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
         window.title = "Lyromorph"
-        window.contentMinSize = NSSize(width: 340, height: 500)
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.isMovableByWindowBackground = true
+        window.backgroundColor = NSColor(calibratedRed: 0.035, green: 0.035, blue: 0.055, alpha: 1)
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentMinSize = NSSize(width: 360, height: 520)
         window.contentViewController = NSHostingController(rootView: ControlWindowRootView(model: model))
         window.delegate = self
         window.isReleasedWhenClosed = false

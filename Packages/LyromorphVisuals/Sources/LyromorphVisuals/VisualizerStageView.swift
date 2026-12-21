@@ -63,6 +63,7 @@ public struct VisualizerStageView: View {
             if DedicatedControlsPolicy.usesSharedOverlay(for: theme) {
                 DedicatedControlsOverlay(
                     displayMode: displayMode,
+                    activeTheme: theme,
                     onDisplayModeSelected: onDisplayModeSelected,
                     onThemeSelected: onThemeSelected
                 )

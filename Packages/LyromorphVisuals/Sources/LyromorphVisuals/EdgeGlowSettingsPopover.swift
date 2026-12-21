@@ -24,10 +24,13 @@ public struct EdgeGlowControlsView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Label("Edge Glow", systemImage: "sparkles.rectangle.stack")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.primary.opacity(0.88))
                 Spacer()
                 Toggle("Enabled", isOn: $config.isEnabled)
                     .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
                     .accessibilityLabel("Enable edge glow")
             }
             LabeledSlider(title: "Thickness", value: $config.thickness, range: 0...1)

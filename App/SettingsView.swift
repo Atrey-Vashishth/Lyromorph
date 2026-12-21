@@ -46,7 +46,7 @@ struct SettingsView: View {
                 .tag(SettingsTab.advanced)
         }
         .padding(18)
-        .frame(width: 650, height: 540)
+        .frame(width: 680, height: 580)
         .task {
             if let storedURL = model.storedLLMBaseURL() { llmBaseURL = storedURL }
         }
@@ -97,6 +97,9 @@ struct SettingsView: View {
                     get: { model.settings.batterySaverFramePacing },
                     set: { model.settings.batterySaverFramePacing = $0 }
                 ))
+                Text("Drops Metal shader updates to 30 FPS on battery or Low Power Mode to save energy; keeps 60 FPS on AC power.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             Section("Audio Reactivity") {
@@ -108,7 +111,11 @@ struct SettingsView: View {
                     in: AudioGainSettings.sensitivityRange,
                     step: 0.05
                 ) {
-                    Text("Audio sensitivity: \(String(format: "%.2fx", model.settings.audioGain.sensitivity))")
+                    Text("Audio sensitivity")
+                    Text("\(model.settings.audioGain.sensitivity, specifier: "%.2f")×")
+                        .font(.system(size: 12, design: .monospaced))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
                 }
                 Slider(
                     value: Binding(
@@ -118,39 +125,56 @@ struct SettingsView: View {
                     in: AudioGainSettings.noiseGateRange,
                     step: 0.01
                 ) {
-                    Text("Noise gate: \(String(format: "%.2f", model.settings.audioGain.noiseGate))")
+                    Text("Noise gate")
+                    Text("\(model.settings.audioGain.noiseGate, specifier: "%.2f")")
+                        .font(.system(size: 12, design: .monospaced))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
                 }
+                Text("Tunes live Music.app audio response without altering ambient fallback visuals.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 Button("Reset Audio Tuning") {
                     model.settings.audioGain = AudioGainSettings()
                 }
             }
 
             Section("Scene Profiles") {
-                HStack {
+                HStack(spacing: 8) {
                     TextField("New scene profile name", text: $newSceneProfileName)
                     Button("Save Current Scene") {
                         if model.saveCurrentAsSceneProfile(name: newSceneProfileName) != nil {
                             newSceneProfileName = ""
                         }
                     }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
                     .disabled(newSceneProfileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
                 ForEach(model.allSceneProfiles) { profile in
-                    HStack {
+                    HStack(spacing: 10) {
+                        Image(systemName: profile.isBuiltIn ? "rectangle.stack" : "star.fill")
+                            .font(.caption)
+                            .foregroundStyle(profile.isBuiltIn ? Color.secondary : Color.accentColor)
+                            .frame(width: 16)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(profile.name)
-                            Text("\(profile.theme.displayName) · \(profile.backgroundMode.displayName)")
+                                .font(.system(size: 13, weight: .medium))
+                            Text("\(profile.theme.displayName) · \(profile.backgroundMode.displayName)\(profile.showsClock ? " · Clock" : "")\(profile.edgeGlowEnabled ? " · Glow" : "")")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
                         Button("Apply") { model.applySceneProfile(profile) }
+                            .controlSize(.small)
                         if !profile.isBuiltIn {
                             Button("Delete", role: .destructive) {
                                 model.deleteSceneProfile(id: profile.id)
                             }
+                            .controlSize(.small)
                         }
                     }
+                    .padding(.vertical, 2)
                 }
             }
         }

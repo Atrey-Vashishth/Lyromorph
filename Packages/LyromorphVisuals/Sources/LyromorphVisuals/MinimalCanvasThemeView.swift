@@ -55,12 +55,23 @@ public struct MinimalCanvasThemeView: VisualizerTheme {
         ZStack {
             if backdropMode.wrappedValue == .pureBlack {
                 Color.black.ignoresSafeArea()
+            } else {
+                LinearGradient(
+                    colors: [.black.opacity(0.18), .black.opacity(0.55)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .ignoresSafeArea()
             }
             VStack(spacing: 22) {
                 artwork
                     .frame(width: artworkSize, height: artworkSize)
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .shadow(color: state.palette.primary.swiftUIColor.opacity(0.38), radius: 44, y: 16)
+                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .strokeBorder(.white.opacity(0.16), lineWidth: 0.75)
+                    )
+                    .shadow(color: state.palette.primary.swiftUIColor.opacity(0.4), radius: 44, y: 16)
                 VStack(spacing: 7) {
                     Text(state.playback.track?.title ?? "Nothing Playing")
                         .font(.system(size: 27, weight: .bold, design: .rounded))
@@ -144,8 +155,12 @@ public struct MinimalCanvasThemeView: VisualizerTheme {
                     .focused($focusedControl, equals: .previous)
                 Button(action: transport.playPause) {
                     Image(systemName: state.playback.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 21))
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(.black)
+                        .frame(width: 50, height: 50)
+                        .background(.white, in: Circle())
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel(state.playback.isPlaying ? "Pause" : "Play")
                 .keyboardShortcut(.space, modifiers: [])
                 .focused($focusedControl, equals: .playPause)
@@ -176,7 +191,8 @@ public struct MinimalCanvasThemeView: VisualizerTheme {
                 Text(formatPlaybackTime(state.playback.duration))
             }
             .font(.system(size: 11, design: .monospaced))
-            .foregroundStyle(.white.opacity(0.65))
+            .monospacedDigit()
+            .foregroundStyle(.white.opacity(0.75))
             .frame(width: min(480, state.viewport.width * 0.55))
 
             HStack(spacing: 12) {
@@ -189,8 +205,14 @@ public struct MinimalCanvasThemeView: VisualizerTheme {
                         }
                     }
                 } label: {
-                    Label("Theme", systemImage: "rectangle.3.group")
+                    Label("Theme", systemImage: "sparkles")
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 28)
+                        .background(.white.opacity(0.08), in: Capsule())
                 }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
                 .focused($focusedControl, equals: .themeMenu)
                 DisplayModeMenu(selection: displayMode, onSelect: onDisplayModeSelected)
                     .focused($focusedControl, equals: .displayMode)

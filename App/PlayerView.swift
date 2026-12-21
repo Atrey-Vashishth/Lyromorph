@@ -4,6 +4,8 @@ import UniformTypeIdentifiers
 import LyromorphCore
 import LyromorphVisuals
 
+private let oledBaseColor = Color(red: 0.035, green: 0.035, blue: 0.055)
+
 struct PlayerView: View {
     let model: AppModel
     let initialTransportFocus: PlayerTransportControl?
@@ -71,7 +73,8 @@ struct PlayerView: View {
                 return .handled
             }
         }
-        .background(model.frameState.palette.deepBackground.swiftUIColor)
+        .background(oledBaseColor)
+        .environment(\.colorScheme, .dark)
         .onAppear {
             model.systemReduceMotion = reduceMotion
             isPlayerActive = true
@@ -112,6 +115,10 @@ struct PlayerView: View {
                 ) {
                     playerRootFocused = true
                     NSCursor.hide()
+                    await Task.yield()
+                    if !immersiveControls.isVisible, presentation.mode == .immersive {
+                        playerRootFocused = true
+                    }
                 }
             }
         }
@@ -146,6 +153,7 @@ struct PlayerView: View {
         )) {
             QuickSwitcherView(
                 profiles: model.allSceneProfiles,
+                activeTheme: model.settings.selectedTheme,
                 onSelectProfile: { model.applySceneProfile($0) },
                 onSelectTheme: { model.settings.selectedTheme = $0 },
                 onDismiss: { model.showingQuickSwitcher = false }
@@ -169,6 +177,101 @@ struct PlayerView: View {
             isActive: isPlayerActive
         )
     }
+
+    // MARK: - Unified Top Chrome
+
+    private func topChromeBar(isWide: Bool) -> some View {
+        HStack(spacing: 8) {
+            Color.clear.frame(width: 68, height: 1)
+                .allowsHitTesting(false)
+            Spacer(minLength: 4)
+            modeSwitcher(compact: !isWide)
+            Spacer(minLength: 4)
+            HStack(spacing: 4) {
+                PlayerIconCircleButton(
+                    systemImage: "magnifyingglass",
+                    accessibilityLabel: "Quick Switcher",
+                    tooltip: "Quick Switcher (⌘K)",
+                    action: { model.presentQuickSwitcher() }
+                )
+                PlayerIconCircleButton(
+                    systemImage: "slider.horizontal.3",
+                    accessibilityLabel: "Visual Settings",
+                    tooltip: "Visual Settings",
+                    action: { model.presentGlowSettings() }
+                )
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 10)
+        .padding(.bottom, 4)
+        .frame(maxWidth: .infinity, alignment: .top)
+    }
+
+    private func modeSwitcher(compact: Bool) -> some View {
+        HStack(spacing: 2) {
+            modeSegmentButton(
+                title: "Card",
+                systemImage: "rectangle",
+                isActive: presentation.mode == .card,
+                compact: compact,
+                accessibilityLabel: "Show Card",
+                control: .card,
+                action: { presentation.showCard() }
+            )
+            modeSegmentButton(
+                title: "Immersive",
+                systemImage: "rectangle.expand.vertical",
+                isActive: presentation.mode == .immersive,
+                compact: compact,
+                accessibilityLabel: "Show Immersive",
+                control: .immersive,
+                action: { presentation.toggleImmersive() }
+            )
+            modeSegmentButton(
+                title: "Lyrics",
+                systemImage: "quote.bubble",
+                isActive: presentation.mode == .lyrics,
+                compact: compact,
+                accessibilityLabel: "Lyrics",
+                control: .lyrics,
+                action: { presentation.toggleLyrics() }
+            )
+        }
+        .padding(3)
+        .background(
+            ZStack {
+                Capsule(style: .continuous).fill(.ultraThinMaterial)
+                Capsule(style: .continuous).fill(Color.black.opacity(0.42))
+            }
+        )
+        .overlay(
+            Capsule(style: .continuous)
+                .strokeBorder(.white.opacity(0.16), lineWidth: 0.75)
+        )
+    }
+
+    private func modeSegmentButton(
+        title: String,
+        systemImage: String,
+        isActive: Bool,
+        compact: Bool,
+        accessibilityLabel: String,
+        control: PlayerControl,
+        action: @escaping () -> Void
+    ) -> some View {
+        PlayerModeSegmentButton(
+            title: title,
+            systemImage: systemImage,
+            isActive: isActive,
+            compact: compact,
+            accessibilityLabel: accessibilityLabel,
+            action: action,
+            onFocusChange: { updateAuxiliaryFocus(control, focused: $0) }
+        )
+    }
+
+    // MARK: - Synthetic Preview
 
     @ViewBuilder
     private func preview(size: CGSize) -> some View {
@@ -216,21 +319,26 @@ struct PlayerView: View {
                 transport: TransportActions()
             )
             VStack {
-                HStack {
-                    Text("Preview — not Now Playing")
+                HStack(spacing: 8) {
+                    Color.clear.frame(width: 64, height: 1)
+                    Label("Preview — not Now Playing", systemImage: "sparkles")
                         .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 36)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 30)
                         .background(.ultraThinMaterial, in: Capsule())
+                        .overlay(Capsule().strokeBorder(.white.opacity(0.14), lineWidth: 0.75))
                         .accessibilityIdentifier("player.syntheticPreviewNotice")
                     Spacer()
                     Button("Close Preview", action: stopPreview)
+                        .font(.caption.weight(.semibold))
                         .buttonStyle(.plain)
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 36)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 30)
                         .background(.ultraThinMaterial, in: Capsule())
+                        .overlay(Capsule().strokeBorder(.white.opacity(0.14), lineWidth: 0.75))
                 }
-                .padding(16)
+                .padding(.horizontal, 12)
+                .padding(.top, 10)
                 Spacer()
             }
         }
@@ -247,68 +355,102 @@ struct PlayerView: View {
         presentation.stopPreview()
     }
 
+    // MARK: - Card Mode
+
     private func card(frame: VisualizerFrameState) -> some View {
-        ZStack {
-            frame.palette.deepBackground.swiftUIColor.ignoresSafeArea()
-            PlayerArtwork(track: frame.playback.track, palette: frame.palette, contentMode: .fill)
-                .blur(radius: 54)
-                .opacity(0.28)
-                .scaleEffect(1.18)
-                .clipped()
-                .allowsHitTesting(false)
+        let artSize = cardArtworkSize(for: frame)
+        let isWide = frame.viewport.width >= 520
+
+        return ZStack {
+            oledBaseColor.ignoresSafeArea()
+
+            // Atmospheric blurred artwork backdrop with calibrated dark contrast scrims
+            if frame.playback.track?.artworkData != nil {
+                PlayerArtwork(track: frame.playback.track, palette: frame.palette, contentMode: .fill)
+                    .frame(width: max(1, frame.viewport.width), height: max(1, frame.viewport.height))
+                    .blur(radius: 64)
+                    .saturation(1.25)
+                    .opacity(0.42)
+                    .scaleEffect(1.24)
+                    .clipped()
+                    .allowsHitTesting(false)
+            } else {
+                RadialGradient(
+                    colors: [
+                        frame.palette.primary.swiftUIColor.opacity(0.32),
+                        frame.palette.secondary.swiftUIColor.opacity(0.14),
+                        oledBaseColor
+                    ],
+                    center: .top,
+                    startRadius: 20,
+                    endRadius: max(frame.viewport.width, frame.viewport.height) * 0.85
+                )
+                .ignoresSafeArea()
+            }
+
             LinearGradient(
-                colors: [.clear, frame.palette.deepBackground.swiftUIColor.opacity(0.88)],
+                colors: [
+                    Color.black.opacity(0.48),
+                    Color.black.opacity(0.38),
+                    Color.black.opacity(0.78),
+                    oledBaseColor.opacity(0.94)
+                ],
                 startPoint: .top,
                 endPoint: .bottom
             )
             .ignoresSafeArea()
 
-            VStack(spacing: 13) {
-                Spacer(minLength: 0)
+            VStack(spacing: 0) {
+                topChromeBar(isWide: isWide)
+
+                Spacer(minLength: 10)
+
+                // Hero Album Artwork
                 PlayerArtwork(track: frame.playback.track, palette: frame.palette, contentMode: .fill)
-                    .frame(width: cardArtworkSize(for: frame), height: cardArtworkSize(for: frame))
-                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .frame(width: artSize, height: artSize)
+                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                     .overlay {
-                        RoundedRectangle(cornerRadius: 22, style: .continuous)
-                            .stroke(.white.opacity(0.14), lineWidth: 1)
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .strokeBorder(.white.opacity(0.16), lineWidth: 0.75)
                     }
-                    .shadow(color: frame.palette.primary.swiftUIColor.opacity(0.35), radius: 32, y: 14)
+                    .shadow(color: .black.opacity(0.5), radius: 28, y: 14)
+                    .shadow(color: frame.palette.primary.swiftUIColor.opacity(0.28), radius: 36, y: 12)
+
+                Spacer(minLength: 14)
+
+                // Title / Artist / Album Hierarchy
                 VStack(spacing: 4) {
                     Text(frame.playback.track?.title ?? "Nothing Playing")
-                        .font(.title3.weight(.semibold))
+                        .font(.system(size: isWide ? 22 : 19, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white)
                         .lineLimit(1)
-                    Text(frame.playback.track?.artist ?? "Play something in Apple Music")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .help(frame.playback.track?.title ?? "")
+                    Text(trackSubtitle(for: frame.playback.track))
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.72))
                         .lineLimit(1)
+                        .help(trackSubtitle(for: frame.playback.track))
                 }
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: min(460, frame.viewport.width - 40))
                 .padding(.horizontal, 20)
-                if let caption = activeCaption(in: frame) {
-                    VStack(spacing: 2) {
-                        Text(caption)
-                            .font(.callout)
-                            .foregroundStyle(.white.opacity(0.72))
-                            .lineLimit(1)
-                        if model.settings.showRomanization, let romanized = LyricRomanizer.romanize(caption) {
-                            Text(romanized)
-                                .font(.caption)
-                                .foregroundStyle(.white.opacity(0.55))
-                                .lineLimit(1)
-                        }
-                    }
+
+                // Reserved-height frosted active lyric strip (zero layout shift)
+                lyricCaptionStrip(frame: frame)
+                    .padding(.top, 10)
                     .padding(.horizontal, 20)
-                    .transition(.opacity)
-                }
+
                 if !model.importLyricsStatus.isEmpty {
-                    Text(model.importLyricsStatus)
-                        .font(.caption2)
-                        .foregroundStyle(.white.opacity(0.7))
+                    Label(model.importLyricsStatus, systemImage: "checkmark.circle.fill")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.white.opacity(0.85))
                         .padding(.horizontal, 10)
-                        .padding(.vertical, 3)
+                        .padding(.vertical, 4)
                         .background(.white.opacity(0.1), in: Capsule())
                         .lineLimit(1)
+                        .padding(.top, 6)
                 }
+
+                // Scrubber + Hero Transport
                 PlayerTransport(
                     model: model,
                     initialFocus: initialTransportFocus,
@@ -320,55 +462,193 @@ struct PlayerView: View {
                     },
                     optionsMenu: { optionsMenu }
                 )
-                .padding(.horizontal, 12)
-                lyricsPill
-                bottomViewControls
-                Spacer(minLength: 0)
+                .frame(maxWidth: min(420, frame.viewport.width - 28))
+                .padding(.horizontal, 14)
+                .padding(.top, 8)
+
+                Spacer(minLength: 10)
+
+                // Compact Bottom Utility Dock
+                bottomUtilityDock
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 14)
             }
-            .padding(.vertical, 12)
         }
         .foregroundStyle(.white)
     }
 
+    private func lyricCaptionStrip(frame: VisualizerFrameState) -> some View {
+        let caption = activeCaption(in: frame)
+        let romanized: String? = (model.settings.showRomanization && caption != nil)
+            ? caption.flatMap { LyricRomanizer.romanize($0) }
+            : nil
+
+        return ZStack {
+            if let caption {
+                VStack(spacing: 2) {
+                    Text(caption)
+                        .font(.system(size: 13.5, weight: .medium, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.92))
+                        .lineLimit(1)
+                    if let romanized {
+                        Text(romanized)
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.62))
+                            .lineLimit(1)
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .background(.white.opacity(0.08), in: Capsule(style: .continuous))
+                .overlay(
+                    Capsule(style: .continuous)
+                        .strokeBorder(.white.opacity(0.12), lineWidth: 0.75)
+                )
+                .transition(.opacity)
+            }
+        }
+        .frame(height: model.settings.showRomanization ? 48 : 34)
+        .frame(maxWidth: min(460, frame.viewport.width - 40))
+    }
+
+    private var bottomUtilityDock: some View {
+        HStack(spacing: 8) {
+            Button {
+                model.presentQuickSwitcher()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text(model.settings.selectedTheme.displayName)
+                        .font(.system(size: 12, weight: .medium))
+                        .lineLimit(1)
+                }
+                .foregroundStyle(.white.opacity(0.88))
+                .padding(.horizontal, 12)
+                .frame(minHeight: 30)
+                .background(.white.opacity(0.08), in: Capsule())
+                .overlay(Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 0.75))
+            }
+            .buttonStyle(.plain)
+            .help("Switch style or scene profile (⌘K)")
+            .accessibilityLabel("Active style: \(model.settings.selectedTheme.displayName). Open Quick Switcher")
+
+            Spacer(minLength: 8)
+
+            Button {
+                model.toggleDedicatedDisplay()
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: model.lifecycle == .menuBarIdle ? "display" : "display.slash")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text(model.lifecycle == .menuBarIdle ? "Display" : "Hide")
+                        .font(.system(size: 12, weight: .medium))
+                }
+                .foregroundStyle(model.lifecycle == .menuBarIdle ? .white.opacity(0.88) : Color.accentColor)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 30)
+                .background(
+                    Capsule()
+                        .fill(model.lifecycle == .menuBarIdle ? .white.opacity(0.08) : Color.accentColor.opacity(0.2))
+                )
+                .overlay(
+                    Capsule()
+                        .strokeBorder(model.lifecycle == .menuBarIdle ? .white.opacity(0.12) : Color.accentColor.opacity(0.4), lineWidth: 0.75)
+                )
+            }
+            .buttonStyle(.plain)
+            .help(model.lifecycle == .menuBarIdle ? "Launch Dedicated Display" : "Hide Dedicated Display")
+            .accessibilityLabel(model.lifecycle == .menuBarIdle ? "Launch Dedicated Display" : "Hide Dedicated Display")
+        }
+    }
+
+    // MARK: - Immersive Mode
+
     private func immersive(frame: VisualizerFrameState) -> some View {
-        ZStack {
+        let isWide = frame.viewport.width >= 520
+        let caption = activeCaption(in: frame)
+        let romanized: String? = (model.settings.showRomanization && caption != nil)
+            ? caption.flatMap { LyricRomanizer.romanize($0) }
+            : nil
+
+        return ZStack {
+            oledBaseColor.ignoresSafeArea()
+
             PlayerArtwork(track: frame.playback.track, palette: frame.palette, contentMode: .fill)
-                .scaleEffect(breathing && allowsMotion ? 1.018 : 1)
+                .frame(width: max(1, frame.viewport.width), height: max(1, frame.viewport.height))
+                .scaleEffect(breathing && allowsMotion ? 1.022 : 1)
                 .animation(
-                    allowsMotion ? .easeInOut(duration: 3.6).repeatForever(autoreverses: true) : nil,
+                    allowsMotion ? .easeInOut(duration: 4.0).repeatForever(autoreverses: true) : nil,
                     value: breathing
                 )
                 .clipped()
                 .ignoresSafeArea()
+
+            // Strong calibrated scrims guarantee text legibility even on pure-white covers
             LinearGradient(
-                colors: [.black.opacity(0.2), .black.opacity(0.08), .black.opacity(0.76)],
+                colors: [
+                    Color.black.opacity(0.76),
+                    Color.black.opacity(0.28),
+                    Color.black.opacity(0.46),
+                    Color.black.opacity(0.90)
+                ],
                 startPoint: .top,
                 endPoint: .bottom
             )
             .ignoresSafeArea()
+
             RadialGradient(
-                colors: [.clear, .black.opacity(0.52)],
+                colors: [.clear, .black.opacity(0.45)],
                 center: .center,
                 startRadius: 80,
                 endRadius: max(frame.viewport.width, frame.viewport.height) * 0.72
             )
             .ignoresSafeArea()
 
-            VStack(spacing: 8) {
+            VStack(spacing: 4) {
                 Text(frame.playback.track?.title ?? "Nothing Playing")
-                    .font(.title2.weight(.semibold))
+                    .font(.system(size: isWide ? 24 : 20, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
                     .lineLimit(1)
-                Text(frame.playback.track?.artist ?? "Play something in Apple Music")
-                    .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.72))
+                Text(trackSubtitle(for: frame.playback.track))
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.78))
                     .lineLimit(1)
             }
-            .padding(.horizontal, 24)
+            .padding(.horizontal, 28)
             .frame(maxHeight: .infinity, alignment: .top)
-            .padding(.top, 24)
+            .padding(.top, immersiveControls.isVisible ? 56 : 36)
 
             if immersiveControls.isVisible {
-                VStack(spacing: 10) {
+                topChromeBar(isWide: isWide)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+
+                VStack(spacing: 12) {
+                    if let caption {
+                        VStack(spacing: 3) {
+                            Text(caption)
+                                .font(.system(size: 16, weight: .semibold, design: .rounded))
+                                .foregroundStyle(.white)
+                                .multilineTextAlignment(.center)
+                                .lineLimit(2)
+                            if let romanized {
+                                Text(romanized)
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(.white.opacity(0.72))
+                                    .lineLimit(1)
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(.black.opacity(0.42), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .strokeBorder(.white.opacity(0.14), lineWidth: 0.75)
+                        )
+                        .padding(.horizontal, 12)
+                    }
+
                     PlayerTransport(
                         model: model,
                         initialFocus: initialTransportFocus,
@@ -380,25 +660,25 @@ struct PlayerView: View {
                         },
                         optionsMenu: { optionsMenu }
                     )
-                    .padding(12)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .background(
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                .fill(.ultraThinMaterial)
+                            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                .fill(Color.black.opacity(0.54))
+                        }
+                    )
                     .overlay {
-                        RoundedRectangle(cornerRadius: 22, style: .continuous)
-                            .stroke(.white.opacity(0.14))
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .strokeBorder(.white.opacity(0.18), lineWidth: 0.75)
                     }
-                    HStack(spacing: 12) {
-                        lyricsPill
-                        PlayerViewModeButton(
-                            title: "Card",
-                            systemImage: "rectangle",
-                            accessibilityLabel: "Show Card",
-                            action: { presentation.showCard() },
-                            onFocusChange: { updateAuxiliaryFocus(.card, focused: $0) }
-                        )
-                    }
+                    .shadow(color: .black.opacity(0.4), radius: 22, y: 10)
+                    .frame(maxWidth: min(440, frame.viewport.width - 32))
                 }
-                .padding(.horizontal, 18)
-                .padding(.bottom, 24)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 22)
                 .frame(maxHeight: .infinity, alignment: .bottom)
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
@@ -406,56 +686,42 @@ struct PlayerView: View {
         .foregroundStyle(.white)
     }
 
+    // MARK: - Lyrics Mode
+
     private func lyrics(frame: VisualizerFrameState) -> some View {
         ZStack(alignment: .topTrailing) {
             PlayerLyricsStage(model: model, state: frame, isActive: isPlayerActive)
-            Button {
-                presentation.toggleLyrics()
-            } label: {
-                Label("Close Lyrics", systemImage: "xmark")
-                    .labelStyle(.titleAndIcon)
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 36)
-                    .background(.ultraThinMaterial, in: Capsule())
+            HStack(spacing: 6) {
+                PlayerIconCircleButton(
+                    systemImage: "magnifyingglass",
+                    accessibilityLabel: "Quick Switcher",
+                    tooltip: "Quick Switcher (⌘K)",
+                    action: { model.presentQuickSwitcher() }
+                )
+                PlayerIconCircleButton(
+                    systemImage: "slider.horizontal.3",
+                    accessibilityLabel: "Visual Settings",
+                    tooltip: "Visual Settings",
+                    action: { model.presentGlowSettings() }
+                )
+                Button {
+                    presentation.toggleLyrics()
+                } label: {
+                    Label("Close Lyrics", systemImage: "xmark")
+                        .font(.system(size: 12, weight: .semibold))
+                        .labelStyle(.titleAndIcon)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 32)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .overlay(Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 0.75))
+                }
+                .buttonStyle(.plain)
+                .help("Return to Player Card")
+                .accessibilityLabel("Close Lyrics")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Close Lyrics")
-            .padding(16)
+            .padding(.top, 10)
+            .padding(.trailing, 14)
         }
-    }
-
-    private var lyricsPill: some View {
-        PlayerLyricsButton(
-            action: { presentation.toggleLyrics() },
-            onFocusChange: { updateAuxiliaryFocus(.lyrics, focused: $0) }
-        )
-    }
-
-    private var bottomViewControls: some View {
-        HStack(spacing: 14) {
-            PlayerSettingsButton(
-                model: model,
-                onFocusChange: { updateAuxiliaryFocus(.settings, focused: $0) }
-            )
-            Spacer()
-            PlayerViewModeButton(
-                title: "Card",
-                systemImage: "rectangle",
-                accessibilityLabel: "Show Card",
-                action: { presentation.showCard() },
-                onFocusChange: { updateAuxiliaryFocus(.card, focused: $0) }
-            )
-            PlayerViewModeButton(
-                title: "Immersive",
-                systemImage: "rectangle.expand.vertical",
-                accessibilityLabel: "Show Immersive",
-                action: { presentation.toggleImmersive() },
-                onFocusChange: { updateAuxiliaryFocus(.immersive, focused: $0) }
-            )
-        }
-        .font(.caption.weight(.medium))
-        .padding(.horizontal, 16)
-        .frame(minHeight: 34)
     }
 
     private var optionsMenu: some View {
@@ -487,14 +753,30 @@ struct PlayerView: View {
                 ForEach(PresentationCatalog.availableSections, id: \.id) { section in
                     Section(section.title) {
                         ForEach(section.themes, id: \.self) { theme in
-                            Button(theme.displayName) { model.settings.selectedTheme = theme }
+                            Button {
+                                model.settings.selectedTheme = theme
+                            } label: {
+                                if model.settings.selectedTheme == theme {
+                                    Label(theme.displayName, systemImage: "checkmark")
+                                } else {
+                                    Text(theme.displayName)
+                                }
+                            }
                         }
                     }
                 }
             }
             Menu("Display") {
                 ForEach(DisplayMode.allCases, id: \.self) { mode in
-                    Button(displayTitle(mode)) { model.selectDisplayMode(mode) }
+                    Button {
+                        model.selectDisplayMode(mode)
+                    } label: {
+                        if model.settings.displayMode == mode {
+                            Label(displayTitle(mode), systemImage: "checkmark")
+                        } else {
+                            Text(displayTitle(mode))
+                        }
+                    }
                 }
             }
             Button(model.settings.showsClock ? "Hide Clock" : "Show Clock") {
@@ -514,17 +796,30 @@ struct PlayerView: View {
                 Text("Black").tag(MinimalBackdropMode.pureBlack)
             }
         } label: {
-            Label("Options", systemImage: "ellipsis.circle")
-                .labelStyle(.iconOnly)
+            Image(systemName: "ellipsis")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.88))
                 .frame(width: 36, height: 36)
+                .background(.white.opacity(0.08), in: Circle())
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
+        .fixedSize()
+        .help("More playback and lyric options")
         .accessibilityLabel("Options")
+    }
+
+    private func trackSubtitle(for track: TrackMetadata?) -> String {
+        guard let track else { return "Play something in Apple Music" }
+        let artist = track.artist.trimmingCharacters(in: .whitespacesAndNewlines)
+        let album = track.album.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !artist.isEmpty && !album.isEmpty { return "\(artist) — \(album)" }
+        return !artist.isEmpty ? artist : (!album.isEmpty ? album : "Apple Music")
     }
 
     private func activeCaption(in frame: VisualizerFrameState) -> String? {
         guard let lyrics = frame.lyrics,
+              lyrics.quality != .unsynced,
               let index = LyricsTimeline.activeLine(in: lyrics, at: frame.playback.position) else { return nil }
         return lyrics.lines[index].text
     }
@@ -549,7 +844,9 @@ struct PlayerView: View {
     }
 
     private func cardArtworkSize(for frame: VisualizerFrameState) -> CGFloat {
-        min(300, max(140, min(frame.viewport.width * 0.62, frame.viewport.height * 0.35)))
+        let byWidth = frame.viewport.width * 0.62
+        let byHeight = frame.viewport.height * 0.38
+        return min(320, max(150, min(byWidth, byHeight)))
     }
 
     private func displayTitle(_ mode: DisplayMode) -> String {
@@ -575,6 +872,8 @@ struct PlayerView: View {
         if immersiveControls.reveal() { NSCursor.unhide() }
     }
 }
+
+// MARK: - Supporting Controls & Helpers
 
 enum PlayerPreviewTiming {
     static let frameInterval: TimeInterval = 1.0 / 30.0
@@ -617,6 +916,71 @@ enum PlayerTransportControl: Hashable {
     case favorite, previous, playPause, next, options, scrubber
 }
 
+private struct PlayerModeSegmentButton: View {
+    let title: String
+    let systemImage: String
+    let isActive: Bool
+    let compact: Bool
+    let accessibilityLabel: String
+    let action: () -> Void
+    let onFocusChange: (Bool) -> Void
+    @State private var isHovered = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 11, weight: .semibold))
+                if !compact || isActive {
+                    Text(title)
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .lineLimit(1)
+                }
+            }
+            .foregroundStyle(isActive ? .white : .white.opacity(isHovered ? 0.92 : 0.68))
+            .padding(.horizontal, compact && !isActive ? 9 : 11)
+            .frame(minHeight: 26)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(isActive ? .white.opacity(0.22) : (isHovered ? .white.opacity(0.08) : .clear))
+            )
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .help(title)
+        .accessibilityLabel(accessibilityLabel)
+        .accessibilityAddTraits(isActive ? [.isSelected] : [])
+        .onHover { isHovered = $0 }
+        .focusable()
+        .focused($focused)
+        .onChange(of: focused) { _, value in onFocusChange(value) }
+    }
+}
+
+private struct PlayerIconCircleButton: View {
+    let systemImage: String
+    let accessibilityLabel: String
+    let tooltip: String
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(.white.opacity(isHovered ? 1 : 0.85))
+                .frame(width: 30, height: 30)
+                .background(.ultraThinMaterial, in: Circle())
+                .overlay(Circle().strokeBorder(.white.opacity(isHovered ? 0.24 : 0.14), lineWidth: 0.75))
+        }
+        .buttonStyle(.plain)
+        .help(tooltip)
+        .accessibilityLabel(accessibilityLabel)
+        .onHover { isHovered = $0 }
+    }
+}
+
 private struct PlayerTransport<Options: View>: View {
     let model: AppModel
     let initialFocus: PlayerTransportControl?
@@ -627,8 +991,33 @@ private struct PlayerTransport<Options: View>: View {
     @FocusState private var focusedControl: PlayerTransportControl?
 
     var body: some View {
-        VStack(spacing: 7) {
-            HStack(spacing: 10) {
+        VStack(spacing: 12) {
+            if model.playback.duration > 0 {
+                PlayerScrubber(
+                    position: scrubbing.position ?? model.playback.position,
+                    duration: model.playback.duration,
+                    isFocused: focusedControl == .scrubber,
+                    onScrubChanged: { newValue in
+                        scrubbing.update(newValue)
+                        onInteraction()
+                    },
+                    onScrubEnded: {
+                        completeScrubbing(&scrubbing, using: model.transportActions().seek)
+                        onInteraction()
+                    },
+                    onStep: { delta in
+                        let current = scrubbing.position ?? model.playback.position
+                        let clamped = min(model.playback.duration, max(0, current + delta))
+                        model.transportActions().seek(clamped)
+                        scrubbing.reset()
+                        onInteraction()
+                    }
+                )
+                .focusable()
+                .focused($focusedControl, equals: .scrubber)
+            }
+
+            HStack(spacing: 14) {
                 PlayerFavoriteButton(model: model)
                     .focusable()
                     .focused($focusedControl, equals: .favorite)
@@ -638,69 +1027,56 @@ private struct PlayerTransport<Options: View>: View {
                         model.transportActions().toggleFavorite()
                         return .handled
                     }
-                Button("Previous", systemImage: "backward.fill", action: model.transportActions().previous)
-                    .labelStyle(.iconOnly)
-                    .accessibilityLabel("Previous track")
-                    .focusable()
-                    .focused($focusedControl, equals: .previous)
-                    .onKeyPress { key in
-                        guard key.key == .leftArrow else { return .ignored }
-                        model.transportActions().previous()
-                        return .handled
-                    }
-                Button(model.isPlaying ? "Pause" : "Play", systemImage: model.isPlaying ? "pause.fill" : "play.fill") {
-                    model.transportActions().playPause()
+
+                Button(action: model.transportActions().previous) {
+                    Image(systemName: "backward.fill")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.white)
                 }
-                .labelStyle(.iconOnly)
-                .font(.title3)
+                .buttonStyle(PlayerSecondaryTransportButtonStyle())
+                .help("Previous track")
+                .accessibilityLabel("Previous track")
+                .focusable()
+                .focused($focusedControl, equals: .previous)
+                .onKeyPress { key in
+                    guard key.key == .leftArrow else { return .ignored }
+                    model.transportActions().previous()
+                    return .handled
+                }
+
+                Button(action: model.transportActions().playPause) {
+                    Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(.black)
+                        .offset(x: model.isPlaying ? 0 : 1.5)
+                }
+                .buttonStyle(PlayerPrimaryPlayButtonStyle())
+                .help(model.isPlaying ? "Pause" : "Play")
                 .accessibilityLabel(model.isPlaying ? "Pause" : "Play")
                 .focusable()
                 .focused($focusedControl, equals: .playPause)
-                Button("Next", systemImage: "forward.fill", action: model.transportActions().next)
-                    .labelStyle(.iconOnly)
-                    .accessibilityLabel("Next track")
-                    .focusable()
-                    .focused($focusedControl, equals: .next)
-                    .onKeyPress { key in
-                        guard key.key == .rightArrow else { return .ignored }
-                        model.transportActions().next()
-                        return .handled
-                    }
+
+                Button(action: model.transportActions().next) {
+                    Image(systemName: "forward.fill")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+                .buttonStyle(PlayerSecondaryTransportButtonStyle())
+                .help("Next track")
+                .accessibilityLabel("Next track")
+                .focusable()
+                .focused($focusedControl, equals: .next)
+                .onKeyPress { key in
+                    guard key.key == .rightArrow else { return .ignored }
+                    model.transportActions().next()
+                    return .handled
+                }
+
                 optionsMenu
                     .focusable()
                     .focused($focusedControl, equals: .options)
             }
-            .buttonStyle(PlayerTransportButtonStyle())
-            .frame(minHeight: 44)
-
-            if model.playback.duration > 0 {
-                HStack(spacing: 8) {
-                    Text(formatPlaybackTime(scrubbing.position ?? model.playback.position))
-                    Slider(
-                        value: Binding(
-                            get: { scrubbing.position ?? model.playback.position },
-                            set: {
-                                scrubbing.update($0)
-                                onInteraction()
-                            }
-                        ),
-                        in: 0...max(1, model.playback.duration),
-                        onEditingChanged: { editing in
-                            if !editing {
-                                completeScrubbing(&scrubbing, using: model.transportActions().seek)
-                            }
-                            onInteraction()
-                        }
-                    )
-                    .accessibilityLabel("Playback position")
-                    .accessibilityValue("\(formatPlaybackTime(scrubbing.position ?? model.playback.position)) of \(formatPlaybackTime(model.playback.duration))")
-                    .focusable()
-                    .focused($focusedControl, equals: .scrubber)
-                    Text(formatPlaybackTime(model.playback.duration))
-                }
-                .font(.caption2.monospaced())
-                .foregroundStyle(.white.opacity(0.65))
-            }
+            .frame(minHeight: 52)
         }
         .onChange(of: focusedControl) { _, control in
             onFocusChange(control != nil)
@@ -727,17 +1103,107 @@ private struct PlayerTransport<Options: View>: View {
     }
 }
 
-struct PlayerFavoriteButton: View {
-    let model: AppModel
+private struct PlayerScrubber: View {
+    let position: TimeInterval
+    let duration: TimeInterval
+    let isFocused: Bool
+    let onScrubChanged: (TimeInterval) -> Void
+    let onScrubEnded: () -> Void
+    let onStep: (TimeInterval) -> Void
+
+    @State private var isHovered = false
+    @State private var isDragging = false
+
+    private var safeDuration: TimeInterval { max(1, duration) }
+    private var fraction: CGFloat {
+        CGFloat(min(1, max(0, position / safeDuration)))
+    }
+    private var isEmphasized: Bool { isHovered || isDragging || isFocused }
 
     var body: some View {
-        Button(action: model.transportActions().toggleFavorite) {
-            Image(systemName: model.playback.track?.isFavorited == true ? "heart.fill" : "heart")
-                .foregroundStyle(model.playback.track?.isFavorited == true ? .pink : .white)
+        VStack(spacing: 5) {
+            GeometryReader { geo in
+                let width = max(1, geo.size.width)
+                let trackHeight: CGFloat = isEmphasized ? 6 : 4
+                let thumbSize: CGFloat = isEmphasized ? 12 : 0
+                let clampedX = width * fraction
+
+                ZStack(alignment: .leading) {
+                    Capsule(style: .continuous)
+                        .fill(.white.opacity(0.2))
+                        .frame(height: trackHeight)
+                    Capsule(style: .continuous)
+                        .fill(.white.opacity(isEmphasized ? 1.0 : 0.88))
+                        .frame(width: max(0, clampedX), height: trackHeight)
+                    if thumbSize > 0 {
+                        Circle()
+                            .fill(.white)
+                            .frame(width: thumbSize, height: thumbSize)
+                            .shadow(color: .black.opacity(0.45), radius: 4, y: 1)
+                            .offset(x: min(max(0, clampedX - thumbSize * 0.5), width - thumbSize))
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            isDragging = true
+                            let ratio = min(1, max(0, value.location.x / width))
+                            onScrubChanged(TimeInterval(ratio) * safeDuration)
+                        }
+                        .onEnded { _ in
+                            isDragging = false
+                            onScrubEnded()
+                        }
+                )
+            }
+            .frame(height: 18)
+            .onHover { isHovered = $0 }
+            .animation(.easeOut(duration: 0.14), value: isEmphasized)
+
+            HStack {
+                Text(formatPlaybackTime(position))
+                Spacer()
+                Text(formatPlaybackTime(duration))
+            }
+            .font(.system(size: 11, weight: .medium, design: .monospaced))
+            .monospacedDigit()
+            .foregroundStyle(.white.opacity(0.66))
         }
-        .accessibilityLabel(model.playback.track?.isFavorited == true ? "Remove Favorite" : "Favorite")
-        .accessibilityValue(model.playback.track?.isFavorited == true ? "On" : "Off")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Playback position")
+        .accessibilityValue("\(formatPlaybackTime(position)) of \(formatPlaybackTime(duration))")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: onStep(5)
+            case .decrement: onStep(-5)
+            @unknown default: break
+            }
+        }
+    }
+}
+
+struct PlayerFavoriteButton: View {
+    let model: AppModel
+    @State private var isHovered = false
+
+    var body: some View {
+        let isFav = model.playback.track?.isFavorited == true
+        Button(action: model.transportActions().toggleFavorite) {
+            Image(systemName: isFav ? "heart.fill" : "heart")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(isFav ? Color.pink : .white.opacity(isHovered ? 1 : 0.78))
+                .frame(width: 36, height: 36)
+                .background(.white.opacity(isHovered ? 0.14 : 0.08), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .help(isFav ? "Remove from Favorites" : "Favorite track")
+        .accessibilityLabel(isFav ? "Remove Favorite" : "Favorite")
+        .accessibilityValue(isFav ? "On" : "Off")
         .disabled(model.playback.track == nil || model.isFavoriteWritePending)
+        .opacity(model.playback.track == nil ? 0.4 : 1)
+        .onHover { isHovered = $0 }
     }
 }
 
@@ -749,9 +1215,11 @@ struct PlayerLyricsButton: View {
     var body: some View {
         Button(action: action) {
             Label("Lyrics", systemImage: "quote.bubble")
+                .font(.system(size: 12.5, weight: .semibold))
                 .padding(.horizontal, 16)
                 .frame(minHeight: 34)
                 .background(.white.opacity(0.12), in: Capsule())
+                .overlay(Capsule().strokeBorder(.white.opacity(0.14), lineWidth: 0.75))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Lyrics")
@@ -777,20 +1245,25 @@ struct PlayerSettingsButton: View {
     }
 }
 
-private struct PlayerViewModeButton: View {
-    let title: String
-    let systemImage: String
-    let accessibilityLabel: String
-    let action: () -> Void
-    let onFocusChange: (Bool) -> Void
-    @FocusState private var focused: Bool
+private struct PlayerPrimaryPlayButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .frame(width: 50, height: 50)
+            .background(.white, in: Circle())
+            .shadow(color: .black.opacity(0.32), radius: 10, y: 4)
+            .scaleEffect(configuration.isPressed ? 0.94 : 1.0)
+            .opacity(configuration.isPressed ? 0.9 : 1.0)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
 
-    var body: some View {
-        Button(title, systemImage: systemImage, action: action)
-            .accessibilityLabel(accessibilityLabel)
-            .focusable()
-            .focused($focused)
-            .onChange(of: focused) { _, focused in onFocusChange(focused) }
+private struct PlayerSecondaryTransportButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .frame(width: 40, height: 40)
+            .background(.white.opacity(configuration.isPressed ? 0.2 : 0.08), in: Circle())
+            .scaleEffect(configuration.isPressed ? 0.95 : 1.0)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 
@@ -831,15 +1304,6 @@ struct PlayerLyricsStage: View {
     }
 }
 
-private struct PlayerTransportButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .frame(minWidth: 36, minHeight: 36)
-            .background(.white.opacity(configuration.isPressed ? 0.2 : 0.07), in: Circle())
-            .opacity(configuration.isPressed ? 0.68 : 1)
-    }
-}
-
 private struct PlayerArtwork: View {
     let track: TrackMetadata?
     let palette: ColorPalette
@@ -852,14 +1316,27 @@ private struct PlayerArtwork: View {
                 .aspectRatio(contentMode: contentMode)
                 .accessibilityLabel("Album artwork for \(track?.title ?? "current track")")
         } else {
-            RoundedRectangle(cornerRadius: 0)
-                .fill(palette.secondary.swiftUIColor.gradient)
-                .overlay {
-                    Image(systemName: "music.note")
-                        .font(.system(size: 52, weight: .light))
-                        .foregroundStyle(.white.opacity(0.65))
-                }
-                .accessibilityLabel("Album artwork placeholder for \(track?.title ?? "current track")")
+            ZStack {
+                LinearGradient(
+                    colors: [
+                        palette.primary.swiftUIColor.opacity(0.65),
+                        palette.secondary.swiftUIColor.opacity(0.8),
+                        Color(red: 0.08, green: 0.08, blue: 0.14)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                Circle()
+                    .strokeBorder(.white.opacity(0.14), lineWidth: 1)
+                    .frame(width: 112, height: 112)
+                Circle()
+                    .fill(.white.opacity(0.08))
+                    .frame(width: 72, height: 72)
+                Image(systemName: "music.note")
+                    .font(.system(size: 38, weight: .light))
+                    .foregroundStyle(.white.opacity(0.82))
+            }
+            .accessibilityLabel("Album artwork placeholder for \(track?.title ?? "current track")")
         }
     }
 }
