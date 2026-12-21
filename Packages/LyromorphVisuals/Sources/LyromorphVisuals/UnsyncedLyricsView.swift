@@ -23,6 +23,10 @@ public struct UnsyncedLyricsView: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 5)
                     .background(Capsule(style: .continuous).fill(.white.opacity(0.12)))
+                    .overlay(
+                        Capsule(style: .continuous)
+                            .strokeBorder(state.resolvedArtworkPalette.accent.swiftUIColor.opacity(0.28), lineWidth: 0.75)
+                    )
                     .accessibilityIdentifier("unsynced-lyrics-badge")
 
                 ForEach(Array(lyrics.lines.enumerated()), id: \.offset) { _, line in

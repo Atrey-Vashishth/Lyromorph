@@ -14,6 +14,16 @@ public struct MetalEdgeGlowView: NSViewRepresentable {
 
     public func makeCoordinator() -> Coordinator { Coordinator() }
 
+    public static func resolvedColors(for state: VisualizerFrameState) -> [LyromorphCore.RGBColor] {
+        let art = state.resolvedArtworkPalette
+        switch state.edgeGlow.colorMode {
+        case .dynamicAlbumArt:
+            return [art.primary, art.secondary, art.accent, art.primary]
+        case let .customGradient(custom):
+            return custom.isEmpty ? [art.primary, art.accent] : custom
+        }
+    }
+
     public func makeNSView(context: Context) -> PassthroughMTKView {
         let metal = SharedMetalContext.shared
         let view = PassthroughMTKView(frame: .zero, device: metal?.device)
@@ -22,6 +32,11 @@ public struct MetalEdgeGlowView: NSViewRepresentable {
         view.enableSetNeedsDisplay = false
         view.layer?.isOpaque = false
         if let metal, let renderer = EdgeGlowRenderer(metal: metal) {
+            _ = renderer.update(
+                state: state,
+                drawableSize: view.drawableSize,
+                scale: CGFloat(state.safeArea.backingScale)
+            )
             context.coordinator.renderer = renderer
             view.delegate = renderer
         }
@@ -91,7 +106,7 @@ private final class EdgeGlowRenderer: NSObject, MTKViewDelegate {
             drawableSize: drawableSize,
             scale: scale,
             config: state.edgeGlow,
-            palette: state.palette,
+            artworkPalette: state.resolvedArtworkPalette,
             safeArea: state.safeArea,
             allowsMotion: state.allowsAmbientMotion
         ))
@@ -113,14 +128,9 @@ private final class EdgeGlowRenderer: NSObject, MTKViewDelegate {
         case .spectrumWave: 2
         case .auroraDrift: 3
         }
-        let colors: [LyromorphCore.RGBColor]
-        switch state.edgeGlow.colorMode {
-        case .dynamicAlbumArt:
-            colors = [state.palette.primary, state.palette.secondary, state.palette.accent, state.palette.primary]
-        case let .customGradient(custom):
-            colors = custom.isEmpty ? [state.palette.primary, state.palette.accent] : custom
-        }
-        let padded = Array(colors.prefix(4)) + Array(repeating: colors.last ?? state.palette.accent, count: max(0, 4 - colors.count))
+        let colors = MetalEdgeGlowView.resolvedColors(for: state)
+        let art = state.resolvedArtworkPalette
+        let padded = Array(colors.prefix(4)) + Array(repeating: colors.last ?? art.accent, count: max(0, 4 - colors.count))
         uniforms.colorCount = UInt32(min(4, max(2, colors.count)))
         uniforms.colors.0 = simdColor(padded[0])
         uniforms.colors.1 = simdColor(padded[1])
@@ -155,7 +165,7 @@ private struct EdgeGlowSignature: Equatable {
     var drawableSize: CGSize
     var scale: CGFloat
     var config: EdgeGlowConfig
-    var palette: ColorPalette
+    var artworkPalette: ColorPalette
     var safeArea: DisplaySafeArea
     var allowsMotion: Bool
 }

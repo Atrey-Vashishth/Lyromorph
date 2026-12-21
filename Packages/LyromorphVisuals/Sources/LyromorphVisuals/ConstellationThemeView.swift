@@ -96,7 +96,7 @@ public struct ConstellationThemeView: VisualizerTheme {
                 .accessibilityLabel(line.text)
                 .transition(.opacity)
             } else {
-                VisualEmptyState(quality: state.lyrics?.quality, palette: state.palette, hasTrack: state.playback.track != nil)
+                VisualEmptyState(quality: state.lyrics?.quality, palette: state.resolvedArtworkPalette, hasTrack: state.playback.track != nil)
             }
         }
     }

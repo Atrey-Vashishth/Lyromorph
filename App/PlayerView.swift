@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 import LyromorphCore
 import LyromorphVisuals
 
-private let oledBaseColor = Color(red: 0.035, green: 0.035, blue: 0.055)
+private let oledBaseColor = Color(red: 0.04, green: 0.04, blue: 0.042)
 
 struct PlayerView: View {
     let model: AppModel
@@ -377,8 +377,8 @@ struct PlayerView: View {
             } else {
                 RadialGradient(
                     colors: [
-                        frame.palette.primary.swiftUIColor.opacity(0.32),
-                        frame.palette.secondary.swiftUIColor.opacity(0.14),
+                        frame.resolvedArtworkPalette.primary.swiftUIColor.opacity(0.32),
+                        frame.resolvedArtworkPalette.secondary.swiftUIColor.opacity(0.14),
                         oledBaseColor
                     ],
                     center: .top,
@@ -414,7 +414,7 @@ struct PlayerView: View {
                             .strokeBorder(.white.opacity(0.16), lineWidth: 0.75)
                     }
                     .shadow(color: .black.opacity(0.5), radius: 28, y: 14)
-                    .shadow(color: frame.palette.primary.swiftUIColor.opacity(0.28), radius: 36, y: 12)
+                    .shadow(color: frame.resolvedArtworkPalette.primary.swiftUIColor.opacity(0.28), radius: 36, y: 12)
 
                 Spacer(minLength: 14)
 
@@ -1321,7 +1321,7 @@ private struct PlayerArtwork: View {
                     colors: [
                         palette.primary.swiftUIColor.opacity(0.65),
                         palette.secondary.swiftUIColor.opacity(0.8),
-                        Color(red: 0.08, green: 0.08, blue: 0.14)
+                        palette.deepBackground.swiftUIColor
                     ],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing

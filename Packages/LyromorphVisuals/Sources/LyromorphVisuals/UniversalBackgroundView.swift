@@ -4,6 +4,45 @@ import QuartzCore
 import SwiftUI
 import LyromorphCore
 
+@MainActor
+private enum ArtworkImageCache {
+    struct Key: Hashable {
+        let trackID: String?
+        let byteCount: Int
+        let head: Data
+        let tail: Data
+    }
+
+    private struct Entry {
+        let key: Key
+        let image: NSImage
+    }
+
+    private static var entries: [Entry] = []
+    private static let maxEntries = 4
+
+    static func image(for track: TrackMetadata?) -> NSImage? {
+        guard let data = track?.artworkData, !data.isEmpty else { return nil }
+        let key = Key(
+            trackID: track?.persistentID,
+            byteCount: data.count,
+            head: data.prefix(16),
+            tail: data.suffix(16)
+        )
+        if let index = entries.firstIndex(where: { $0.key == key }) {
+            let entry = entries.remove(at: index)
+            entries.append(entry)
+            return entry.image
+        }
+        guard let decoded = NSImage(data: data) else { return nil }
+        entries.append(Entry(key: key, image: decoded))
+        if entries.count > maxEntries {
+            entries.removeFirst()
+        }
+        return decoded
+    }
+}
+
 public struct UniversalBackgroundView: View {
     public var state: VisualizerFrameState
     public var isActive: Bool
@@ -16,16 +55,18 @@ public struct UniversalBackgroundView: View {
     }
 
     public var body: some View {
+        let artPalette = state.resolvedArtworkPalette
+        let artworkImage = ArtworkImageCache.image(for: state.playback.track)
         ZStack {
             switch state.backgroundMode {
             case .pureBlack:
                 Color.black.ignoresSafeArea()
             case .ambientMesh:
                 ZStack {
-                    state.palette.deepBackground.swiftUIColor.ignoresSafeArea()
+                    artPalette.deepBackground.swiftUIColor.ignoresSafeArea()
                     if SharedMetalContext.shared != nil {
                         AmbientCanvasView(
-                            palette: state.palette,
+                            palette: artPalette,
                             audio: state.audio,
                             isActive: isActive,
                             allowsMotion: state.allowsAmbientMotion,
@@ -33,20 +74,41 @@ public struct UniversalBackgroundView: View {
                         )
                         .ignoresSafeArea()
                     }
+                    if let artworkImage {
+                        Image(nsImage: artworkImage)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                            .frame(width: max(1, state.viewport.width), height: max(1, state.viewport.height))
+                            .blur(radius: 70)
+                            .saturation(1.15)
+                            .opacity(0.24)
+                            .scaleEffect(1.24)
+                            .clipped()
+                            .ignoresSafeArea()
+                            .allowsHitTesting(false)
+                    }
+                    RadialGradient(
+                        colors: [.black.opacity(0.22), .black.opacity(0.60)],
+                        center: .center,
+                        startRadius: min(state.viewport.width, state.viewport.height) * 0.14,
+                        endRadius: max(state.viewport.width, state.viewport.height) * 0.72
+                    )
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
                 }
             case .fullBleedArtwork:
-                fullBleedArtwork
+                fullBleedArtwork(artPalette: artPalette, artworkImage: artworkImage)
             case .fluidArtworkMask:
-                fluidArtworkMask
+                fluidArtworkMask(artPalette: artPalette, artworkImage: artworkImage)
             }
         }
         .onAppear { breathing = true }
     }
 
-    private var fullBleedArtwork: some View {
+    private func fullBleedArtwork(artPalette: ColorPalette, artworkImage: NSImage?) -> some View {
         ZStack {
-            if let data = state.playback.track?.artworkData, let image = NSImage(data: data) {
-                Image(nsImage: image)
+            if let artworkImage {
+                Image(nsImage: artworkImage)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
                     .frame(width: max(1, state.viewport.width), height: max(1, state.viewport.height))
@@ -60,15 +122,15 @@ public struct UniversalBackgroundView: View {
             } else {
                 LinearGradient(
                     colors: [
-                        state.palette.primary.swiftUIColor.opacity(0.42),
-                        state.palette.deepBackground.swiftUIColor
+                        artPalette.primary.swiftUIColor.opacity(0.42),
+                        artPalette.deepBackground.swiftUIColor
                     ],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 )
                 .ignoresSafeArea()
             }
-            state.palette.deepBackground.swiftUIColor
+            artPalette.deepBackground.swiftUIColor
                 .opacity(0.54)
                 .ignoresSafeArea()
             RadialGradient(
@@ -81,7 +143,7 @@ public struct UniversalBackgroundView: View {
         }
     }
 
-    private var fluidArtworkMask: some View {
+    private func fluidArtworkMask(artPalette: ColorPalette, artworkImage: NSImage?) -> some View {
         let side = max(120, min(state.viewport.width, state.viewport.height) * 0.56)
         return ZStack {
             Color.black.ignoresSafeArea()
@@ -102,8 +164,8 @@ public struct UniversalBackgroundView: View {
                 )
                 .ignoresSafeArea()
             }
-            if let data = state.playback.track?.artworkData, let image = NSImage(data: data) {
-                Image(nsImage: image)
+            if let artworkImage {
+                Image(nsImage: artworkImage)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
                     .frame(width: side, height: side)
@@ -114,7 +176,7 @@ public struct UniversalBackgroundView: View {
                 Circle()
                     .fill(
                         RadialGradient(
-                            colors: [.white.opacity(0.22), state.palette.secondary.swiftUIColor.opacity(0.24), .clear],
+                            colors: [.white.opacity(0.22), artPalette.secondary.swiftUIColor.opacity(0.24), .clear],
                             center: .center,
                             startRadius: 8,
                             endRadius: side * 0.5

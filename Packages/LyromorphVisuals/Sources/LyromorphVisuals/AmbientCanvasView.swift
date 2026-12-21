@@ -26,6 +26,12 @@ public struct AmbientCanvasView: NSViewRepresentable {
         view.enableSetNeedsDisplay = false
         view.isPaused = true
         if let metal, let renderer = AmbientRenderer(metal: metal) {
+            _ = renderer.update(
+                palette: palette,
+                audio: audio,
+                size: view.drawableSize,
+                allowsMotion: allowsMotion
+            )
             context.coordinator.renderer = renderer
             view.delegate = renderer
         }
@@ -64,10 +70,10 @@ private struct AmbientUniforms {
     var bass: Float = 0
     var rms: Float = 0
     var colors = (
-        SIMD4<Float>(0.24, 0.48, 0.95, 1),
-        SIMD4<Float>(0.45, 0.24, 0.8, 1),
-        SIMD4<Float>(0.2, 0.78, 0.95, 1),
-        SIMD4<Float>(0.01, 0.01, 0.02, 1)
+        SIMD4<Float>(0.24, 0.24, 0.25, 1),
+        SIMD4<Float>(0.15, 0.15, 0.16, 1),
+        SIMD4<Float>(0.32, 0.32, 0.34, 1),
+        SIMD4<Float>(0.035, 0.035, 0.038, 1)
     )
 }
 
@@ -103,9 +109,9 @@ private final class AmbientRenderer: NSObject, MTKViewDelegate {
         uniforms.viewportSize = SIMD2(Float(size.width), Float(size.height))
         uniforms.bass = allowsMotion ? audio.bass : 0
         uniforms.rms = allowsMotion ? audio.rms : 0
-        uniforms.colors.0 = color(palette.primary)
-        uniforms.colors.1 = color(palette.secondary)
-        uniforms.colors.2 = color(palette.accent)
+        uniforms.colors.0 = backdropColor(palette.primary, maxLuminance: 0.36)
+        uniforms.colors.1 = backdropColor(palette.secondary, maxLuminance: 0.30)
+        uniforms.colors.2 = backdropColor(palette.accent, maxLuminance: 0.42)
         uniforms.colors.3 = color(palette.deepBackground)
         return changed
     }
@@ -128,6 +134,13 @@ private final class AmbientRenderer: NSObject, MTKViewDelegate {
 
     private func color(_ value: LyromorphCore.RGBColor) -> SIMD4<Float> {
         SIMD4(Float(value.red), Float(value.green), Float(value.blue), 1)
+    }
+
+    private func backdropColor(_ value: LyromorphCore.RGBColor, maxLuminance: Double) -> SIMD4<Float> {
+        let luminance = 0.2126 * value.red + 0.7152 * value.green + 0.0722 * value.blue
+        guard luminance > maxLuminance else { return color(value) }
+        let scale = maxLuminance / luminance
+        return SIMD4(Float(value.red * scale), Float(value.green * scale), Float(value.blue * scale), 1)
     }
 }
 

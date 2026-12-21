@@ -127,7 +127,7 @@ public struct QuickSwitcherView: View {
         .background(
             ZStack {
                 Rectangle().fill(.ultraThinMaterial)
-                Color(red: 0.05, green: 0.05, blue: 0.09).opacity(0.88)
+                Color(red: 0.055, green: 0.055, blue: 0.06).opacity(0.88)
             }
         )
         .overlay(

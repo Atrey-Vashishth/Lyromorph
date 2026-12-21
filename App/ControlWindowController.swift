@@ -37,7 +37,7 @@ final class ControlWindowController: NSObject, NSWindowDelegate {
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.isMovableByWindowBackground = true
-        window.backgroundColor = NSColor(calibratedRed: 0.035, green: 0.035, blue: 0.055, alpha: 1)
+        window.backgroundColor = NSColor(calibratedRed: 0.04, green: 0.04, blue: 0.042, alpha: 1)
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentMinSize = NSSize(width: 360, height: 520)
         window.contentViewController = NSHostingController(rootView: ControlWindowRootView(model: model))

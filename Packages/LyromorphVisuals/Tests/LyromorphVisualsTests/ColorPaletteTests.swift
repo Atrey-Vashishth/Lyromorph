@@ -88,6 +88,105 @@ final class ColorPaletteTests: XCTestCase {
         )
         XCTAssertEqual(resetEquivalent, base)
     }
+
+    func testMonochromeWhiteBlackCoverExtractsNeutralPalette() throws {
+        let data = makeSolidOrSplitPNG {
+            NSColor(white: 0.92, alpha: 1).setFill()
+            NSRect(x: 0, y: 0, width: 64, height: 64).fill()
+            NSColor(white: 0.1, alpha: 1).setFill()
+            NSRect(x: 20, y: 20, width: 24, height: 16).fill()
+        }
+        let palette = try XCTUnwrap(ColorPaletteExtractor.extract(from: data))
+        XCTAssertNotEqual(palette, .fallback)
+        XCTAssertLessThan(palette.primary.saturation, 0.12)
+        XCTAssertLessThan(palette.secondary.saturation, 0.12)
+        XCTAssertLessThan(palette.accent.saturation, 0.12)
+        XCTAssertLessThan(palette.deepBackground.luminance, 0.10)
+        XCTAssertLessThan(abs(palette.primary.blue - palette.primary.red), 0.05)
+    }
+
+    func testDarkMonochromeCoverExtractsDarkNeutralTones() throws {
+        let data = makeSolidOrSplitPNG {
+            NSColor(white: 0.06, alpha: 1).setFill()
+            NSRect(x: 0, y: 0, width: 64, height: 64).fill()
+            NSColor(white: 0.22, alpha: 1).setFill()
+            NSRect(x: 16, y: 16, width: 32, height: 32).fill()
+        }
+        let palette = try XCTUnwrap(ColorPaletteExtractor.extract(from: data))
+        XCTAssertNotEqual(palette, .fallback)
+        XCTAssertLessThan(palette.primary.saturation, 0.12)
+        XCTAssertLessThan(palette.primary.luminance, 0.55)
+        XCTAssertLessThan(palette.deepBackground.luminance, 0.05)
+    }
+
+    func testSingleHueWarmCoverAvoidsChannelSwizzle() throws {
+        let data = makeSolidOrSplitPNG {
+            NSColor(srgbRed: 0.88, green: 0.28, blue: 0.12, alpha: 1).setFill()
+            NSRect(x: 0, y: 0, width: 64, height: 64).fill()
+        }
+        let palette = try XCTUnwrap(ColorPaletteExtractor.extract(from: data))
+        XCTAssertGreaterThan(palette.primary.red, palette.primary.blue)
+        XCTAssertGreaterThan(palette.secondary.red, palette.secondary.blue)
+        XCTAssertGreaterThan(palette.accent.red, palette.accent.blue)
+    }
+
+    func testMutedWarmSepiaCoverDoesNotFallBackToBlue() throws {
+        let data = makeSolidOrSplitPNG {
+            // HSV saturation ~ 0.14
+            NSColor(srgbRed: 0.62, green: 0.56, blue: 0.53, alpha: 1).setFill()
+            NSRect(x: 0, y: 0, width: 64, height: 64).fill()
+        }
+        let palette = try XCTUnwrap(ColorPaletteExtractor.extract(from: data))
+        XCTAssertNotEqual(palette, .fallback)
+        XCTAssertGreaterThan(palette.primary.red, palette.primary.blue)
+        XCTAssertGreaterThan(palette.accent.red, palette.accent.blue)
+    }
+
+    @MainActor
+    func testEdgeGlowDynamicModeIgnoresManualTextOverrides() {
+        let artworkPalette = ColorPalette(
+            primary: LyromorphCore.RGBColor(red: 0.82, green: 0.82, blue: 0.84),
+            secondary: LyromorphCore.RGBColor(red: 0.45, green: 0.45, blue: 0.47),
+            accent: LyromorphCore.RGBColor(red: 0.94, green: 0.94, blue: 0.96),
+            deepBackground: LyromorphCore.RGBColor(red: 0.04, green: 0.04, blue: 0.042)
+        )
+        let manualTextPalette = artworkPalette.applyingOverrides(
+            autoSync: false,
+            lyricText: LyromorphCore.RGBColor(red: 0.95, green: 0.1, blue: 0.55),
+            highlight: LyromorphCore.RGBColor(red: 0.95, green: 0.75, blue: 0.0),
+            secondaryText: LyromorphCore.RGBColor(red: 0.8, green: 0.03, blue: 0.17)
+        )
+        let state = VisualizerFrameState(
+            playback: .stopped,
+            audio: .zero,
+            palette: manualTextPalette,
+            artworkPalette: artworkPalette,
+            edgeGlow: EdgeGlowConfig(isEnabled: true, colorMode: .dynamicAlbumArt),
+            viewport: ViewportSize(width: 800, height: 600)
+        )
+        let colors = MetalEdgeGlowView.resolvedColors(for: state)
+        XCTAssertEqual(colors, [artworkPalette.primary, artworkPalette.secondary, artworkPalette.accent, artworkPalette.primary])
+    }
+
+    private func makeSolidOrSplitPNG(_ draw: () -> Void) -> Data {
+        let image = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: 64,
+            pixelsHigh: 64,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        )!
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: image)
+        draw()
+        NSGraphicsContext.restoreGraphicsState()
+        return image.representation(using: .png, properties: [:])!
+    }
 }
 
 extension LyromorphCore.RGBColor {

@@ -139,6 +139,8 @@ final class AppModel {
         self.frameState = VisualizerFrameState(
             playback: .stopped,
             audio: .zero,
+            palette: .neutral,
+            artworkPalette: .neutral,
             edgeGlow: loadedSettings.edgeGlow,
             viewport: ViewportSize(width: 1_440, height: 900),
             showsClock: loadedSettings.showsClock,
@@ -233,8 +235,9 @@ final class AppModel {
         if let paletteAnimation {
             basePalette = paletteAnimation.palette(at: CACurrentMediaTime(), allowsMotion: allowsMotion)
         } else {
-            basePalette = state.palette
+            basePalette = state.artworkPalette ?? state.palette
         }
+        state.artworkPalette = basePalette
         state.palette = basePalette.applyingOverrides(
             autoSync: settings.autoSyncColors,
             lyricText: settings.lyricTextOverride,
@@ -846,13 +849,15 @@ final class AppModel {
         frameState.lyrics = nil
         frameState.enrichment = nil
         guard let track = resolved.track else {
-            paletteAnimation = PaletteInterpolator(from: frameState.palette, to: .fallback, startedAt: CACurrentMediaTime())
+            paletteAnimation = PaletteInterpolator(from: frameState.resolvedArtworkPalette, to: .neutral, startedAt: CACurrentMediaTime())
+            frameState.artworkPalette = .neutral
             return
         }
         Task { await pipeline.start(for: track) }
         if newArtwork != nil {
             extractPalette(from: track)
         } else {
+            paletteAnimation = PaletteInterpolator(from: frameState.resolvedArtworkPalette, to: .neutral, startedAt: CACurrentMediaTime())
             scheduleArtworkRetry(for: track.persistentID)
         }
     }
@@ -882,7 +887,8 @@ final class AppModel {
 
     private func applyPalette(_ palette: ColorPalette, trackID: String) {
         guard currentTrackID == trackID else { return }
-        paletteAnimation = PaletteInterpolator(from: frameState.palette, to: palette, startedAt: CACurrentMediaTime())
+        paletteAnimation = PaletteInterpolator(from: frameState.resolvedArtworkPalette, to: palette, startedAt: CACurrentMediaTime())
+        frameState.artworkPalette = palette
         frameState.palette = palette
     }
 
@@ -898,7 +904,9 @@ final class AppModel {
                         systemReducedMotion: self.systemReduceMotion,
                         userPaused: self.settings.ambientMotionPaused
                     )
-                    self.frameState.palette = paletteAnimation.palette(at: CACurrentMediaTime(), allowsMotion: allowsMotion)
+                    let interpolated = paletteAnimation.palette(at: CACurrentMediaTime(), allowsMotion: allowsMotion)
+                    self.frameState.artworkPalette = interpolated
+                    self.frameState.palette = interpolated
                 }
                 let now = CACurrentMediaTime()
                 if let lastTick = self.lastFrameTickAt {
