@@ -76,6 +76,7 @@ struct PlayerView: View {
             model.systemReduceMotion = reduceMotion
             isPlayerActive = true
             breathing = true
+            model.setPlayerWindowVisible(true)
             if model.testLyricsRequestID != handledTestLyricsRequestID {
                 handledTestLyricsRequestID = model.testLyricsRequestID
                 startPreview()
@@ -88,6 +89,7 @@ struct PlayerView: View {
         }
         .onDisappear {
             isPlayerActive = false
+            model.setPlayerWindowVisible(false)
             if immersiveControls.reveal() { NSCursor.unhide() }
         }
         .onChange(of: reduceMotion) { _, newValue in model.systemReduceMotion = newValue }

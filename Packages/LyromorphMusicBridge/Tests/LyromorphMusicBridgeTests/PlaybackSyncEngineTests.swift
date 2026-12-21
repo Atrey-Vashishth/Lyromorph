@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 @testable import LyromorphMusicBridge
 import LyromorphCore
@@ -168,6 +169,84 @@ final class PlaybackSyncEngineTests: XCTestCase {
             XCTAssertEqual(error as? MusicBridgeError, .automationDenied)
         }
     }
+
+    func testExtractArtworkDataSupportsDataDescriptorAndNSImage() {
+        let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: 8,
+            pixelsHigh: 8,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        )!
+        let image = NSImage(size: NSSize(width: 8, height: 8))
+        image.addRepresentation(rep)
+        let pngData = rep.representation(using: .png, properties: [:])!
+        let descriptor = NSAppleEventDescriptor(descriptorType: 0x74647461, data: pngData)
+
+        let fromDirect = MusicScriptingClient.extractArtworkData(rawDataValue: pngData, dataValue: nil)
+        XCTAssertEqual(fromDirect, pngData)
+
+        let fromDescriptor = MusicScriptingClient.extractArtworkData(rawDataValue: descriptor, dataValue: nil)
+        XCTAssertEqual(fromDescriptor, pngData)
+
+        let invalid = Data("not-an-image".utf8)
+        let fallbackToImage = MusicScriptingClient.extractArtworkData(rawDataValue: invalid, dataValue: image)
+        XCTAssertNotNil(fallbackToImage)
+        XCTAssertNotNil(fallbackToImage.flatMap { NSImage(data: $0) })
+
+        XCTAssertNil(MusicScriptingClient.extractArtworkData(rawDataValue: invalid, dataValue: nil))
+    }
+
+    func testRefreshArtworkUpdatesTrackAndIgnoresStaleTrack() async {
+        let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: 4,
+            pixelsHigh: 4,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        )!
+        let pngData = rep.representation(using: .png, properties: [:])!
+
+        let scripting = MockMusicScripting()
+        await scripting.setArtwork(pngData)
+        let engine = PlaybackSyncEngine(scripting: scripting, clock: TestClock(now: 100))
+        await engine.reanchor(track: .bridgeFixture, state: .playing, position: 5, at: 100)
+
+        await engine.refreshArtwork()
+        let updated = await engine.currentSnapshot()
+        XCTAssertEqual(updated.track?.artworkData, pngData)
+
+        // Switching track mid-flight must not attach old track's artwork to the new track.
+        let newer = TrackMetadata(
+            persistentID: "NEWER-ART",
+            title: "Newer",
+            artist: "Artist",
+            album: "Album",
+            duration: 180
+        )
+        let staleScripting = MockMusicScripting()
+        await staleScripting.setArtwork(pngData)
+        let staleEngine = PlaybackSyncEngine(scripting: staleScripting, clock: TestClock(now: 200))
+        await staleScripting.setOnArtworkData {
+            await staleEngine.reanchor(track: newer, state: .playing, position: 1, at: 201)
+        }
+        await staleEngine.reanchor(track: .bridgeFixture, state: .playing, position: 5, at: 200)
+
+        await staleEngine.refreshArtwork()
+        let afterSwitch = await staleEngine.currentSnapshot()
+        XCTAssertEqual(afterSwitch.track?.persistentID, "NEWER-ART")
+        XCTAssertNil(afterSwitch.track?.artworkData)
+    }
 }
 
 final class PlaybackNotificationTests: XCTestCase {
@@ -257,12 +336,16 @@ actor MockMusicScripting: MusicScripting {
     var onPlayerPosition: (@Sendable () async -> Void)?
     var positionError: Error?
     var transportError: Error?
+    var artwork: Data?
+    var onArtworkData: (@Sendable () async -> Void)?
 
     func setPosition(_ value: TimeInterval) { position = value }
     func setOnPlayerPosition(_ action: @escaping @Sendable () async -> Void) { onPlayerPosition = action }
     func setPositionError(_ error: Error?) { positionError = error }
     func setTransportError(_ error: Error?) { transportError = error }
     func setPermission(_ value: PermissionStatus) { permission = value }
+    func setArtwork(_ data: Data?) { artwork = data }
+    func setOnArtworkData(_ action: @escaping @Sendable () async -> Void) { onArtworkData = action }
     func playerPosition() async throws -> TimeInterval {
         positionCalls += 1
         await onPlayerPosition?()
@@ -274,7 +357,10 @@ actor MockMusicScripting: MusicScripting {
         currentTrackCalls += 1
         return track
     }
-    func artworkData() async throws -> Data? { nil }
+    func artworkData() async throws -> Data? {
+        await onArtworkData?()
+        return artwork
+    }
     func permissionStatus() async -> PermissionStatus { permission }
     func requestPermission() async -> PermissionStatus {
         permission = .granted

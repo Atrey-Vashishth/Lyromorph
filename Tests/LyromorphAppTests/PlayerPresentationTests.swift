@@ -336,7 +336,12 @@ final class PlayerPresentationTests: XCTestCase {
         let previousCallsAfterLeftArrow = await hosted.scripting.previousTrackCalls
         let playPauseCallsAfterLeftArrow = await hosted.scripting.playPauseCalls
         XCTAssertEqual(seekCallsAfterLeftArrow, seekCallsAfter + 1, "Left Arrow must adjust the Slider")
-        XCTAssertEqual(lastSeekAfterLeftArrow ?? -1, 0, accuracy: 0.001, "Left Arrow must clamp adjustment at the start")
+        XCTAssertLessThan(lastSeekAfterLeftArrow ?? .infinity, lastSeek ?? 0, "Left Arrow must seek backward")
+
+        try await sendHostedKey("\u{F702}", keyCode: 123, to: hosted.window)
+        try await Task.sleep(for: .milliseconds(200))
+        let lastSeekAfterClamp = await hosted.scripting.lastSeek
+        XCTAssertEqual(lastSeekAfterClamp ?? -1, 0, accuracy: 0.001, "Left Arrow must clamp adjustment at the start")
         XCTAssertEqual(nextCallsAfterLeftArrow, nextCallsBefore, "Left Arrow must not invoke Next")
         XCTAssertEqual(previousCallsAfterLeftArrow, previousCallsBefore, "Left Arrow must not invoke Previous")
         XCTAssertEqual(playPauseCallsAfterLeftArrow, playPauseCallsBefore, "Left Arrow must not invoke Play/Pause")

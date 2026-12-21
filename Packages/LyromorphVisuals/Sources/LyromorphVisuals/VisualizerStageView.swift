@@ -125,30 +125,37 @@ public struct VisualizerStageView: View {
     }
 
     @ViewBuilder private var themeView: some View {
-        switch theme {
-        case .constellation:
-            ConstellationThemeView(state: effectiveState)
-        case .kineticTypography:
-            KineticTypographyThemeView(state: effectiveState)
-        case .messagesMap:
-            MessagesMapThemeView(state: effectiveState)
-        case .minimalCanvas:
-            MinimalCanvasThemeView(
-                state: effectiveState,
-                backdropMode: backdropMode,
-                transport: transport,
-                isActive: isActive,
-                motionPaused: motionPaused,
-                motionControlEnabled: !reduceMotion,
-                displayMode: displayMode,
-                onDisplayModeSelected: onDisplayModeSelected,
-                onThemeSelected: onThemeSelected,
-                onToggleClock: onToggleClock,
-                onGlowSettings: onGlowSettings,
-                onToggleMotion: onToggleMotion
-            )
-        default:
-            LyricPresentationView(style: theme, state: effectiveState)
+        if theme != .minimalCanvas,
+           let lyrics = effectiveState.lyrics,
+           lyrics.quality == .unsynced,
+           !lyrics.lines.isEmpty {
+            UnsyncedLyricsView(lyrics: lyrics, state: effectiveState)
+        } else {
+            switch theme {
+            case .constellation:
+                ConstellationThemeView(state: effectiveState)
+            case .kineticTypography:
+                KineticTypographyThemeView(state: effectiveState)
+            case .messagesMap:
+                MessagesMapThemeView(state: effectiveState)
+            case .minimalCanvas:
+                MinimalCanvasThemeView(
+                    state: effectiveState,
+                    backdropMode: backdropMode,
+                    transport: transport,
+                    isActive: isActive,
+                    motionPaused: motionPaused,
+                    motionControlEnabled: !reduceMotion,
+                    displayMode: displayMode,
+                    onDisplayModeSelected: onDisplayModeSelected,
+                    onThemeSelected: onThemeSelected,
+                    onToggleClock: onToggleClock,
+                    onGlowSettings: onGlowSettings,
+                    onToggleMotion: onToggleMotion
+                )
+            default:
+                LyricPresentationView(style: theme, state: effectiveState)
+            }
         }
     }
 }

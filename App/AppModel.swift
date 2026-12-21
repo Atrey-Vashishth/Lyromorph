@@ -66,11 +66,15 @@ final class AppModel {
             if oldValue.audioGain != settings.audioGain {
                 frameState.audio = settings.audioGain.apply(to: lastRawAudioSnapshot)
             }
+            if oldValue.showMenuBarLyricTicker != settings.showMenuBarLyricTicker {
+                syncLiveActivity()
+            }
         }
     }
     private(set) var frameState: VisualizerFrameState
     private(set) var lifecycle: WindowLifecycleState = .menuBarIdle
     private(set) var isVisible = false
+    private(set) var isPlayerWindowVisible = false
     var automationPermission: PermissionStatus = .unknown
     var audioPermission: AudioCapturePermissionStatus = .unknown
     var appleTokenNeedsRefresh = false
@@ -97,6 +101,7 @@ final class AppModel {
     @ObservationIgnored private var playbackTask: Task<Void, Never>?
     @ObservationIgnored private var audioTask: Task<Void, Never>?
     @ObservationIgnored private var pipelineTask: Task<Void, Never>?
+    @ObservationIgnored private var artworkRetryTask: Task<Void, Never>?
     @ObservationIgnored private var terminateObserver: (any NSObjectProtocol)?
     @ObservationIgnored private var hadActiveDedicatedBeforeVisibilityHide = false
     @ObservationIgnored private var currentTrackID: String?
@@ -182,7 +187,11 @@ final class AppModel {
     func stop() async {
         guard hasStarted else { return }
         hasStarted = false
-        setVisible(false)
+        artworkRetryTask?.cancel()
+        artworkRetryTask = nil
+        isVisible = false
+        isPlayerWindowVisible = false
+        syncLiveActivity()
         playbackTask?.cancel()
         playbackTask = nil
         audioTask?.cancel()
@@ -235,10 +244,28 @@ final class AppModel {
         return state
     }
 
+    var needsFrameLoop: Bool {
+        isVisible || isPlayerWindowVisible || (settings.showMenuBarLyricTicker && isPlaying)
+    }
+
+    var needsAudioCapture: Bool {
+        isVisible || isPlayerWindowVisible
+    }
+
     func setVisible(_ visible: Bool) {
         isVisible = visible
-        audioEngine.setVisible(visible)
-        if visible {
+        syncLiveActivity()
+    }
+
+    func setPlayerWindowVisible(_ visible: Bool) {
+        guard isPlayerWindowVisible != visible else { return }
+        isPlayerWindowVisible = visible
+        syncLiveActivity()
+    }
+
+    private func syncLiveActivity() {
+        audioEngine.setVisible(needsAudioCapture)
+        if needsFrameLoop {
             startFrameLoop()
         } else {
             frameTask?.cancel()
@@ -353,7 +380,8 @@ final class AppModel {
             isOnBattery: power.isOnBattery,
             batterySaverEnabled: settings.batterySaverFramePacing
         )
-        let fps = isVisible ? min(Double(targetFPS), deliveredFPS) : 0
+        let active = isVisible || isPlayerWindowVisible
+        let fps = active ? min(Double(targetFPS), deliveredFPS) : 0
         return DiagnosticsSnapshot(
             deliveredFPS: fps,
             targetFPS: targetFPS,
@@ -782,18 +810,37 @@ final class AppModel {
         let trackID = resolved.track?.persistentID
         let newArtwork = resolved.track?.artworkData
         let artworkChanged = newArtwork != currentArtworkData
-        if resolved != frameState.playback { frameState.playback = resolved }
+        let playbackChanged: Bool = {
+            let current = frameState.playback
+            if current.track != resolved.track ||
+                current.state != resolved.state ||
+                current.duration != resolved.duration {
+                return true
+            }
+            return abs(resolved.position - current.position) >= 0.001
+        }()
+        let wasPlaying = frameState.playback.isPlaying
+        if playbackChanged { frameState.playback = resolved }
         updateDisplaySleepAssertion()
+        if wasPlaying != resolved.isPlaying {
+            syncLiveActivity()
+        }
 
         if currentTrackID == trackID {
             if artworkChanged {
                 currentArtworkData = newArtwork
+                if newArtwork != nil {
+                    artworkRetryTask?.cancel()
+                    artworkRetryTask = nil
+                }
                 if let track = resolved.track { extractPalette(from: track) }
             }
             return
         }
         currentTrackID = trackID
         currentArtworkData = newArtwork
+        artworkRetryTask?.cancel()
+        artworkRetryTask = nil
         currentLyricTimingOffset = 0
         importLyricsStatus = ""
         frameState.lyrics = nil
@@ -803,7 +850,25 @@ final class AppModel {
             return
         }
         Task { await pipeline.start(for: track) }
-        if newArtwork != nil { extractPalette(from: track) }
+        if newArtwork != nil {
+            extractPalette(from: track)
+        } else {
+            scheduleArtworkRetry(for: track.persistentID)
+        }
+    }
+
+    private func scheduleArtworkRetry(for trackID: String) {
+        artworkRetryTask?.cancel()
+        artworkRetryTask = Task { [weak self] in
+            let delays: [Duration] = [.milliseconds(600), .milliseconds(1_500), .seconds(3)]
+            for delay in delays {
+                try? await Task.sleep(for: delay)
+                guard !Task.isCancelled, let self else { return }
+                guard self.currentTrackID == trackID, self.currentArtworkData == nil else { return }
+                await self.musicCoordinator.engine.refreshArtwork()
+                guard self.currentTrackID == trackID, self.currentArtworkData == nil else { return }
+            }
+        }
     }
 
     private func extractPalette(from track: TrackMetadata) {
@@ -825,7 +890,7 @@ final class AppModel {
         guard frameTask == nil else { return }
         frameTask = Task { [weak self] in
             guard let self else { return }
-            while !Task.isCancelled && self.isVisible {
+            while !Task.isCancelled && self.needsFrameLoop {
                 let snapshot = await self.musicCoordinator.engine.currentSnapshot()
                 self.handlePlayback(snapshot)
                 if let paletteAnimation {
@@ -849,7 +914,7 @@ final class AppModel {
                 let allowsMotion = MotionPolicy.allowsAmbientMotion(
                     systemReducedMotion: self.systemReduceMotion,
                     userPaused: self.settings.ambientMotionPaused,
-                    isActive: self.isVisible
+                    isActive: self.isVisible || self.isPlayerWindowVisible
                 )
                 let targetFPS = self.currentTargetFPS(allowsMotion: allowsMotion)
                 let intervalMs = PowerPacingPolicy.frameLoopIntervalMilliseconds(targetFPS: targetFPS)

@@ -127,4 +127,34 @@ struct PowerUserVisualsTests {
         #expect(MetalFramePacing.clampedFPS(60) == 60)
         #expect(MetalFramePacing.clampedFPS(240) == 120)
     }
+
+    @Test("UnsyncedLyricsView and VisualizerStageView render plain unsynced lyrics cleanly")
+    func unsyncedLyricsDisplay() {
+        let unsynced = TimedTrackLyrics(
+            lines: [
+                TimedLine(words: [TimedWord(text: "First plain line", start: 0, end: 0)], start: 0, end: 0),
+                TimedLine(words: [TimedWord(text: "Second plain line", start: 0, end: 0)], start: 0, end: 0)
+            ],
+            quality: .unsynced,
+            providerID: "lrclib"
+        )
+        var state = makeState(lyricText: "Unused")
+        state.lyrics = unsynced
+
+        let view = UnsyncedLyricsView(lyrics: unsynced, state: state)
+            .frame(width: 480, height: 600)
+        let hosting = NSHostingView(rootView: view)
+        hosting.frame = NSRect(x: 0, y: 0, width: 480, height: 600)
+        hosting.layoutSubtreeIfNeeded()
+        #expect(hosting.bounds.height == 600)
+
+        let stage = VisualizerStageView(state: state, theme: .constellation)
+            .frame(width: 480, height: 600)
+        let stageHost = NSHostingView(rootView: stage)
+        stageHost.frame = NSRect(x: 0, y: 0, width: 480, height: 600)
+        stageHost.layoutSubtreeIfNeeded()
+        #expect(stageHost.bounds.width == 480)
+
+        #expect(VisualEmptyStateCopy.message(quality: .unsynced, hasTrack: true) == "Lyrics available without timing")
+    }
 }

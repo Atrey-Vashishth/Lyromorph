@@ -180,7 +180,52 @@ public actor MusicScriptingClient: MusicScripting {
         guard let artworks = track.value(forKey: "artworks") as? SBElementArray,
               artworks.count > 0,
               let artwork = artworks.object(at: 0) as? SBObject else { return nil }
-        return artwork.value(forKey: "rawData") as? Data
+        let rawDataValue = artwork.value(forKey: "rawData")
+        let dataValue = artwork.value(forKey: "data")
+        return Self.extractArtworkData(rawDataValue: rawDataValue, dataValue: dataValue)
+    }
+
+    internal static func extractArtworkData(rawDataValue: Any?, dataValue: Any?) -> Data? {
+        if let bytes = decodeImageData(from: rawDataValue) {
+            return bytes
+        }
+        return decodeImageData(from: dataValue)
+    }
+
+    private static func decodeImageData(from value: Any?) -> Data? {
+        let unwrapped: Any?
+        if let sb = value as? SBObject {
+            unwrapped = sb.get()
+        } else {
+            unwrapped = value
+        }
+        guard let unwrapped else { return nil }
+        if let data = unwrapped as? Data, !data.isEmpty, NSImage(data: data) != nil {
+            return data
+        }
+        if let descriptor = unwrapped as? NSAppleEventDescriptor {
+            let data = descriptor.data
+            if !data.isEmpty, NSImage(data: data) != nil {
+                return data
+            }
+        }
+        if let image = unwrapped as? NSImage {
+            if let tiff = image.tiffRepresentation {
+                if let rep = NSBitmapImageRep(data: tiff) {
+                    if let jpeg = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.85]),
+                       !jpeg.isEmpty {
+                        return jpeg
+                    }
+                    if let png = rep.representation(using: .png, properties: [:]), !png.isEmpty {
+                        return png
+                    }
+                }
+                if !tiff.isEmpty {
+                    return tiff
+                }
+            }
+        }
+        return nil
     }
 
     private func cacheArtwork(_ data: Data, for id: String) {

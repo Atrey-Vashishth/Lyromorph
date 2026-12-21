@@ -47,6 +47,7 @@ final class ControlWindowController: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         guard let closingWindow = notification.object as? NSWindow, closingWindow === window else { return }
         window = nil
+        model?.setPlayerWindowVisible(false)
     }
 }
 

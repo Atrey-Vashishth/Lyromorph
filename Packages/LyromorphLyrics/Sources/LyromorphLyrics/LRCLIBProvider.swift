@@ -23,8 +23,13 @@ public struct LRCLIBProvider: LyricsProvider {
         ]
         guard let getURL = components.url else { return nil }
         let (data, response) = try await session.data(from: getURL)
-        if let http = response as? HTTPURLResponse, http.statusCode == 200 {
-            return try Self.parseGetResponse(data, track: track)
+        var fallbackGetRecord: LRCLIBRecord?
+        if let http = response as? HTTPURLResponse, http.statusCode == 200,
+           let record = try? JSONDecoder().decode(LRCLIBRecord.self, from: data) {
+            if record.instrumental == true || record.hasSyncedLyrics {
+                return Self.parse(record, track: track)
+            }
+            fallbackGetRecord = record
         }
 
         var search = URLComponents(url: baseURL.appending(path: "/api/search"), resolvingAgainstBaseURL: false)!
@@ -32,15 +37,41 @@ public struct LRCLIBProvider: LyricsProvider {
             URLQueryItem(name: "artist_name", value: track.artist),
             URLQueryItem(name: "track_name", value: title)
         ]
-        guard let searchURL = search.url else { return nil }
+        guard let searchURL = search.url else {
+            return fallbackGetRecord.map { Self.parse($0, track: track) }
+        }
         let (searchData, searchResponse) = try await session.data(from: searchURL)
-        guard let http = searchResponse as? HTTPURLResponse, http.statusCode == 200 else { return nil }
-        let results = try JSONDecoder().decode([LRCLIBRecord].self, from: searchData)
-        let best = results.min { lhs, rhs in
-            abs(lhs.duration - track.duration) < abs(rhs.duration - track.duration)
+        guard let http = searchResponse as? HTTPURLResponse, http.statusCode == 200,
+              let results = try? JSONDecoder().decode([LRCLIBRecord].self, from: searchData) else {
+            return fallbackGetRecord.map { Self.parse($0, track: track) }
+        }
+        let best = Self.selectBestSearchResult(from: results, duration: track.duration)
+        if let best, best.hasSyncedLyrics || best.instrumental == true {
+            return Self.parse(best, track: track)
+        }
+        if let fallbackGetRecord {
+            return Self.parse(fallbackGetRecord, track: track)
         }
         guard let best else { return nil }
         return Self.parse(best, track: track)
+    }
+
+    internal static func selectBestSearchResult(
+        from results: [LRCLIBRecord],
+        duration: TimeInterval
+    ) -> LRCLIBRecord? {
+        guard !results.isEmpty else { return nil }
+        let synced = results.filter(\.hasSyncedLyrics)
+        let syncedCandidates: [LRCLIBRecord]
+        if duration.isFinite, duration > 0 {
+            syncedCandidates = synced.filter { abs($0.duration - duration) <= 15.0 }
+        } else {
+            syncedCandidates = synced
+        }
+        if let bestSynced = syncedCandidates.min(by: { abs($0.duration - duration) < abs($1.duration - duration) }) {
+            return bestSynced
+        }
+        return results.min(by: { abs($0.duration - duration) < abs($1.duration - duration) })
     }
 
     public static func parseGetResponse(_ data: Data, track: TrackMetadata) throws -> TimedTrackLyrics {
@@ -52,6 +83,7 @@ public struct LRCLIBProvider: LyricsProvider {
         var value = title
         let patterns = [
             #"\s*[\(\[][^\)\]]*remaster(?:ed)?[^\)\]]*[\)\]]"#,
+            #"\s*[\(\[]explicit[\)\]]"#,
             #"\s+[\(\[]?(?:feat\.|featuring|with)\s+[^\)\]]+[\)\]]?$"#
         ]
         for pattern in patterns {
@@ -71,9 +103,14 @@ public struct LRCLIBProvider: LyricsProvider {
     }
 }
 
-private struct LRCLIBRecord: Decodable {
+internal struct LRCLIBRecord: Decodable {
     var duration: TimeInterval
     var instrumental: Bool?
     var plainLyrics: String?
     var syncedLyrics: String?
+
+    var hasSyncedLyrics: Bool {
+        guard let syncedLyrics else { return false }
+        return !syncedLyrics.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 }

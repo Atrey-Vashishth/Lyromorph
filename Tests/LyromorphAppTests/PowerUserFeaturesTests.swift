@@ -301,23 +301,165 @@ final class PowerUserFeaturesTests: XCTestCase {
         XCTAssertLessThanOrEqual(ticker?.count ?? 999, 36)
         XCTAssertTrue(ticker?.hasSuffix("…") == true)
     }
+
+    func testPlayerWindowVisibilityTicksPlaybackWithoutDedicatedDisplay() async throws {
+        let track = TrackMetadata(
+            persistentID: "PU-TICK-1",
+            title: "Live Tick",
+            artist: "Artist",
+            album: "Album",
+            duration: 180
+        )
+        let h = makeHarness(track: track, state: .playing, position: 5.0)
+        defer {
+            h.model.controlWindow.window?.close()
+            h.defaults.removePersistentDomain(forName: h.suiteName)
+            h.legacyDefaults.removePersistentDomain(forName: h.legacySuiteName)
+            try? FileManager.default.removeItem(at: h.root)
+        }
+
+        _ = NSApplication.shared
+        await h.model.start()
+        defer { Task { await h.model.stop() } }
+
+        let deadline = ContinuousClock.now + .seconds(2)
+        while h.model.playback.track == nil && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let initialPosition = h.model.playback.position
+        XCTAssertFalse(h.model.isVisible)
+        XCTAssertTrue(h.model.isPlayerWindowVisible)
+
+        h.model.controlWindow.window?.close()
+        XCTAssertFalse(h.model.isPlayerWindowVisible)
+        XCTAssertFalse(h.model.needsFrameLoop)
+
+        h.model.setPlayerWindowVisible(true)
+        XCTAssertTrue(h.model.isPlayerWindowVisible)
+        XCTAssertFalse(h.model.isVisible)
+
+        let advanceDeadline = ContinuousClock.now + .seconds(2)
+        while h.model.playback.position <= initialPosition + 0.08 && ContinuousClock.now < advanceDeadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertGreaterThan(h.model.playback.position, initialPosition + 0.08)
+
+        h.model.setPlayerWindowVisible(false)
+        XCTAssertFalse(h.model.isPlayerWindowVisible)
+        XCTAssertFalse(h.model.needsFrameLoop)
+    }
+
+    func testDelayedStreamingArtworkRetryPopulatesTrackArtwork() async throws {
+        let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: 8,
+            pixelsHigh: 8,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        )!
+        let pngData = rep.representation(using: .png, properties: [:])!
+        let track = TrackMetadata(
+            persistentID: "PU-ART-RETRY",
+            title: "Streaming Art",
+            artist: "Artist",
+            album: "Album",
+            duration: 180,
+            artworkData: nil
+        )
+        let root = FileManager.default.temporaryDirectory.appending(path: "lyromorph-art-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let cacheDir = root.appending(path: "Lyromorph/Cache", directoryHint: .isDirectory)
+        let legacyCacheDir = root.appending(path: "Lumina/Cache", directoryHint: .isDirectory)
+        let suiteName = "LyromorphArtRetryTests.\(UUID().uuidString)"
+        let legacySuiteName = "LuminaArtRetryTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        let legacyDefaults = UserDefaults(suiteName: legacySuiteName)!
+        defer {
+            defaults.removePersistentDomain(forName: suiteName)
+            legacyDefaults.removePersistentDomain(forName: legacySuiteName)
+            try? FileManager.default.removeItem(at: root)
+        }
+
+        let scripting = PowerUserMockMusicScripting(track: track, state: .playing, position: 1.0, delayedArtwork: pngData)
+        let model = AppModel(
+            defaults: defaults,
+            legacyDefaults: legacyDefaults,
+            musicCoordinator: MusicPlaybackCoordinator(scripting: scripting),
+            cacheDirectory: cacheDir,
+            legacyCacheDirectory: legacyCacheDir
+        )
+        defer { model.controlWindow.window?.close() }
+
+        _ = NSApplication.shared
+        await model.start()
+        defer { Task { await model.stop() } }
+
+        let deadline = ContinuousClock.now + .seconds(3)
+        while model.playback.track?.artworkData == nil && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        XCTAssertEqual(model.playback.track?.artworkData, pngData)
+    }
+
+    func testMenuBarTickerEnablesFrameLoopWhilePlaying() async throws {
+        let track = TrackMetadata(
+            persistentID: "PU-TICKER-LOOP",
+            title: "Ticker Song",
+            artist: "Artist",
+            album: "Album",
+            duration: 120
+        )
+        let h = makeHarness(track: track, state: .playing, position: 3.0)
+        defer {
+            h.model.controlWindow.window?.close()
+            h.defaults.removePersistentDomain(forName: h.suiteName)
+            h.legacyDefaults.removePersistentDomain(forName: h.legacySuiteName)
+            try? FileManager.default.removeItem(at: h.root)
+        }
+
+        _ = NSApplication.shared
+        await h.model.start()
+        defer { Task { await h.model.stop() } }
+
+        let deadline = ContinuousClock.now + .seconds(2)
+        while h.model.playback.track == nil && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        h.model.controlWindow.window?.close()
+        XCTAssertFalse(h.model.needsFrameLoop)
+        h.model.settings.showMenuBarLyricTicker = true
+        XCTAssertTrue(h.model.needsFrameLoop)
+
+        let startPos = h.model.playback.position
+        let tickDeadline = ContinuousClock.now + .seconds(2)
+        while h.model.playback.position <= startPos + 0.08 && ContinuousClock.now < tickDeadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertGreaterThan(h.model.playback.position, startPos + 0.08)
+    }
 }
 
 private actor PowerUserMockMusicScripting: MusicScripting {
     let track: TrackMetadata?
     let state: PlaybackState
     let position: TimeInterval
+    let delayedArtwork: Data?
 
-    init(track: TrackMetadata?, state: PlaybackState, position: TimeInterval) {
+    init(track: TrackMetadata?, state: PlaybackState, position: TimeInterval, delayedArtwork: Data? = nil) {
         self.track = track
         self.state = state
         self.position = position
+        self.delayedArtwork = delayedArtwork
     }
 
     func playerPosition() async throws -> TimeInterval { position }
     func playerState() async throws -> PlaybackState { state }
     func currentTrack() async throws -> TrackMetadata? { track }
-    func artworkData() async throws -> Data? { nil }
+    func artworkData() async throws -> Data? { delayedArtwork }
     func permissionStatus() async -> PermissionStatus { .granted }
     func requestPermission() async -> PermissionStatus { .granted }
     func playPause() async throws {}

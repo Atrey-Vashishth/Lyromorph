@@ -146,6 +146,17 @@ public actor PlaybackSyncEngine: PlaybackSource {
         }
     }
 
+    public func refreshArtwork() async {
+        guard await scripting.permissionStatus() == .granted else { return }
+        guard let current = track, current.artworkData == nil else { return }
+        let targetID = current.persistentID
+        guard let data = try? await scripting.artworkData(), !data.isEmpty else { return }
+        guard var latest = track, latest.persistentID == targetID, latest.artworkData == nil else { return }
+        latest.artworkData = data
+        track = latest
+        continuation.yield(snapshot(at: clock.now()))
+    }
+
     public func playPause() async throws {
         try await scripting.playPause()
         await refresh()
