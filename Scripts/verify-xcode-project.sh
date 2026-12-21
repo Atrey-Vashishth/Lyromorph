@@ -16,7 +16,15 @@ fi
 
 mkdir -p "$ROOT/.tools"
 TEMP_DIR="$(mktemp -d "$ROOT/.tools/xcode-project.XXXXXX")"
-trap 'rm -rf -- "$TEMP_DIR"' EXIT
+LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+cleanup() {
+    local app_path="$TEMP_DIR/DerivedData/Build/Products/Release/Lyromorph.app"
+    if [[ -d "$app_path" && -x "$LSREGISTER" ]]; then
+        "$LSREGISTER" -u "$app_path" >/dev/null 2>&1 || true
+    fi
+    rm -rf -- "$TEMP_DIR"
+}
+trap cleanup EXIT
 
 cd "$ROOT"
 "$XCODEGEN" generate --spec "$ROOT/project.yml" --project "$TEMP_DIR"
@@ -34,4 +42,5 @@ xcodebuild \
     -scheme Lyromorph \
     -configuration Release \
     -destination 'platform=macOS,arch=arm64' \
+    -derivedDataPath "$TEMP_DIR/DerivedData" \
     build "${signing_args[@]}"
