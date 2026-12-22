@@ -102,6 +102,21 @@ public actor MultiSourceMusicScripting: MusicScripting {
         try await client(for: source).setFavorited(favorited, forTrackID: trackID)
     }
 
+    public func soundVolume() async throws -> Int {
+        let source = await resolveSource()
+        return try await client(for: source).soundVolume()
+    }
+
+    public func setSoundVolume(_ volume: Int) async throws {
+        let source = await resolveSource()
+        try await client(for: source).setSoundVolume(volume)
+    }
+
+    public func pause() async throws {
+        let source = await resolveSource()
+        try await client(for: source).pause()
+    }
+
     private func client(for kind: SourceKind) -> any MusicScripting {
         switch kind {
         case .appleMusic: appleMusic

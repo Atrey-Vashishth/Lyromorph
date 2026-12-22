@@ -31,6 +31,9 @@ public struct DiagnosticsOverlayView: View {
             row(label: "FPS", value: "\(snapshot.formattedFPS) / \(snapshot.targetFPS)")
             row(label: "Audio", value: snapshot.audioSource)
             row(label: "Power", value: snapshot.powerMode)
+            if let bpm = snapshot.detectedBPM {
+                row(label: "BPM", value: "\(Int(bpm.rounded()))")
+            }
             row(label: "Lyrics", value: snapshot.lyricsProvider)
             row(label: "Offset", value: snapshot.formattedOffset)
         }

@@ -169,6 +169,10 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var playbackSource: PlaybackSourcePreference
     public var launchAtLogin: Bool
     public var autoHideWhenPausedSeconds: TimeInterval
+    public var desktopWallpaper: DesktopWallpaperConfig
+    public var notificationToast: NotificationToastConfig
+    public var themeRotation: ThemeRotationConfig
+    public var tempoLockedBreathing: Bool
 
     public init(
         edgeGlow: EdgeGlowConfig = EdgeGlowConfig(),
@@ -208,7 +212,11 @@ public struct AppSettings: Codable, Hashable, Sendable {
         pinnedThemesByTrackID: [String: VisualizerThemeKind] = [:],
         playbackSource: PlaybackSourcePreference = .auto,
         launchAtLogin: Bool = false,
-        autoHideWhenPausedSeconds: TimeInterval = 0
+        autoHideWhenPausedSeconds: TimeInterval = 0,
+        desktopWallpaper: DesktopWallpaperConfig = DesktopWallpaperConfig(),
+        notificationToast: NotificationToastConfig = NotificationToastConfig(),
+        themeRotation: ThemeRotationConfig = ThemeRotationConfig(),
+        tempoLockedBreathing: Bool = true
     ) {
         self.edgeGlow = edgeGlow
         self.selectedTheme = selectedTheme
@@ -251,6 +259,10 @@ public struct AppSettings: Codable, Hashable, Sendable {
         self.autoHideWhenPausedSeconds = autoHideWhenPausedSeconds.isFinite
             ? min(600, max(0, autoHideWhenPausedSeconds))
             : 0
+        self.desktopWallpaper = desktopWallpaper
+        self.notificationToast = notificationToast
+        self.themeRotation = themeRotation
+        self.tempoLockedBreathing = tempoLockedBreathing
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -265,6 +277,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         case floatingLyrics, miniPlayer, showLyricTranslation, translationTargetLanguage
         case autoThemeByEnergy, pinnedThemesByTrackID, playbackSource, launchAtLogin
         case autoHideWhenPausedSeconds
+        case desktopWallpaper, notificationToast, themeRotation, tempoLockedBreathing
     }
 
     public init(from decoder: Decoder) throws {
@@ -317,7 +330,11 @@ public struct AppSettings: Codable, Hashable, Sendable {
             playbackSource: (container.decodeIfPresent(String.self, forKey: .playbackSource))
                 .flatMap(PlaybackSourcePreference.init(rawValue:)) ?? .auto,
             launchAtLogin: container.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? false,
-            autoHideWhenPausedSeconds: container.decodeIfPresent(TimeInterval.self, forKey: .autoHideWhenPausedSeconds) ?? 0
+            autoHideWhenPausedSeconds: container.decodeIfPresent(TimeInterval.self, forKey: .autoHideWhenPausedSeconds) ?? 0,
+            desktopWallpaper: container.decodeIfPresent(DesktopWallpaperConfig.self, forKey: .desktopWallpaper) ?? DesktopWallpaperConfig(),
+            notificationToast: container.decodeIfPresent(NotificationToastConfig.self, forKey: .notificationToast) ?? NotificationToastConfig(),
+            themeRotation: container.decodeIfPresent(ThemeRotationConfig.self, forKey: .themeRotation) ?? ThemeRotationConfig(),
+            tempoLockedBreathing: container.decodeIfPresent(Bool.self, forKey: .tempoLockedBreathing) ?? true
         )
     }
 

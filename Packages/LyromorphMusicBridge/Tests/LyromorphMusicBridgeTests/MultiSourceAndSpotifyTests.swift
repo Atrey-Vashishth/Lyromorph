@@ -45,12 +45,39 @@ final class MultiSourceAndSpotifyTests: XCTestCase {
         let spotifyTrack = try await multi.currentTrack()
         XCTAssertEqual(spotifyTrack?.title, "spotify")
     }
+
+    func testMultiSourceVolumeAndPauseRouting() async throws {
+        let apple = StubSourceClient(name: "apple", state: .paused, permission: .granted)
+        let spotify = StubSourceClient(name: "spotify", state: .playing, permission: .granted)
+        let multi = MultiSourceMusicScripting(appleMusic: apple, spotify: spotify, preference: .auto)
+
+        let initialVolume = try await multi.soundVolume()
+        XCTAssertEqual(initialVolume, 80)
+        try await multi.setSoundVolume(35)
+        let updatedVolume = await spotify.lastVolume
+        XCTAssertEqual(updatedVolume, 35)
+        try await multi.pause()
+        let pauseCalls = await spotify.pauseCalls
+        XCTAssertEqual(pauseCalls, 1)
+
+        let engine = PlaybackSyncEngine(scripting: multi)
+        let engineVol = try await engine.soundVolume()
+        XCTAssertEqual(engineVol, 35)
+        try await engine.setSoundVolume(50)
+        let afterEngineSet = await spotify.lastVolume
+        XCTAssertEqual(afterEngineSet, 50)
+        try await engine.pause()
+        let afterEnginePause = await spotify.pauseCalls
+        XCTAssertEqual(afterEnginePause, 2)
+    }
 }
 
 private actor StubSourceClient: MusicScripting {
     let name: String
     var state: PlaybackState
     var permission: PermissionStatus
+    var lastVolume = 80
+    var pauseCalls = 0
 
     init(name: String, state: PlaybackState, permission: PermissionStatus) {
         self.name = name
@@ -70,4 +97,7 @@ private actor StubSourceClient: MusicScripting {
     func nextTrack() async throws {}
     func previousTrack() async throws {}
     func seek(to seconds: TimeInterval) async throws {}
+    func soundVolume() async throws -> Int { lastVolume }
+    func setSoundVolume(_ volume: Int) async throws { lastVolume = volume }
+    func pause() async throws { pauseCalls += 1 }
 }

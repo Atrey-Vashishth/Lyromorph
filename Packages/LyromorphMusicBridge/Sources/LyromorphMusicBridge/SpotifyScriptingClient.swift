@@ -117,6 +117,29 @@ public actor SpotifyScriptingClient: MusicScripting {
         }
     }
 
+    public func soundVolume() async throws -> Int {
+        try withPermission {
+            let app = try runningApplication()
+            guard let value = number(app.value(forKey: "soundVolume")) else {
+                throw MusicBridgeError.unavailable
+            }
+            return min(100, max(0, Int(value.rounded())))
+        }
+    }
+
+    public func setSoundVolume(_ volume: Int) async throws {
+        try withPermission {
+            let clamped = min(100, max(0, volume))
+            try runningApplication().setValue(clamped, forKey: "soundVolume")
+        }
+    }
+
+    public func pause() async throws {
+        try withPermission {
+            _ = try runningApplication().perform(Selector(("pause")))
+        }
+    }
+
     internal static func parseSpotifyState(_ code: UInt32) -> PlaybackState {
         switch code {
         case 0x6B505350: .playing // 'kPSP'

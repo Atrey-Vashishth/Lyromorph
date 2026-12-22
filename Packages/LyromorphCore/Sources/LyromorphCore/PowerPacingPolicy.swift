@@ -78,6 +78,7 @@ public struct DiagnosticsSnapshot: Codable, Hashable, Sendable {
     public var powerMode: String
     public var lyricOffsetSeconds: TimeInterval
     public var lyricsProvider: String
+    public var detectedBPM: Double?
 
     public init(
         deliveredFPS: Double,
@@ -85,7 +86,8 @@ public struct DiagnosticsSnapshot: Codable, Hashable, Sendable {
         audioSource: String,
         powerMode: String,
         lyricOffsetSeconds: TimeInterval = 0,
-        lyricsProvider: String = "none"
+        lyricsProvider: String = "none",
+        detectedBPM: Double? = nil
     ) {
         self.deliveredFPS = deliveredFPS.isFinite ? max(0, deliveredFPS) : 0
         self.targetFPS = max(0, targetFPS)
@@ -93,6 +95,7 @@ public struct DiagnosticsSnapshot: Codable, Hashable, Sendable {
         self.powerMode = powerMode
         self.lyricOffsetSeconds = CachedTrackData.clampTimingOffset(lyricOffsetSeconds)
         self.lyricsProvider = lyricsProvider
+        self.detectedBPM = detectedBPM.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
     }
 }
 

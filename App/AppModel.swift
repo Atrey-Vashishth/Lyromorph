@@ -21,6 +21,7 @@ final class AppModel {
     @ObservationIgnored let updateChecker: UpdateChecker
     @ObservationIgnored private let powerStateMonitor: PowerStateMonitor
     @ObservationIgnored private let cache: DiskTrackCacheStore
+    @ObservationIgnored private let journalStore: LyricJournalStore
     @ObservationIgnored private let secrets: KeychainSecretsStore
     @ObservationIgnored private var pipeline: TrackPipeline
     @ObservationIgnored private var lyricsCoordinator: LyricsCoordinator
@@ -30,8 +31,11 @@ final class AppModel {
     @ObservationIgnored private(set) lazy var controlWindow = ControlWindowController(model: self)
     @ObservationIgnored private(set) lazy var floatingLyricsWindow = FloatingLyricsWindowController(model: self)
     @ObservationIgnored private(set) lazy var miniPlayerWindow = MiniPlayerWindowController(model: self)
+    @ObservationIgnored private(set) lazy var desktopWallpaperWindow = DesktopWallpaperWindowController(model: self)
+    @ObservationIgnored private(set) lazy var trackToastWindow = TrackToastWindowController()
     @ObservationIgnored private(set) lazy var idleScreensaver = IdleScreensaverManager(model: self)
     @ObservationIgnored private(set) lazy var globalShortcut = GlobalShortcutController()
+    @ObservationIgnored private var deepLinkHandler: DeepLinkEventHandler?
 
     var settings: AppSettings {
         didSet {
@@ -73,8 +77,24 @@ final class AppModel {
             }
             if oldValue.showMenuBarLyricTicker != settings.showMenuBarLyricTicker ||
                 oldValue.floatingLyrics.isEnabled != settings.floatingLyrics.isEnabled ||
-                oldValue.miniPlayer.isEnabled != settings.miniPlayer.isEnabled {
+                oldValue.miniPlayer.isEnabled != settings.miniPlayer.isEnabled ||
+                oldValue.desktopWallpaper.isEnabled != settings.desktopWallpaper.isEnabled ||
+                oldValue.notificationToast.showMenuBarWaveform != settings.notificationToast.showMenuBarWaveform {
                 syncLiveActivity()
+            }
+            if oldValue.desktopWallpaper != settings.desktopWallpaper {
+                if hasStarted || settings.desktopWallpaper.isEnabled {
+                    desktopWallpaperWindow.sync(with: settings.desktopWallpaper, isPlaying: isPlaying)
+                } else {
+                    desktopWallpaperWindow.hideAll()
+                }
+            }
+            if oldValue.themeRotation != settings.themeRotation {
+                themeRotationEngine.reset(
+                    currentTheme: settings.selectedTheme,
+                    config: settings.themeRotation,
+                    now: CACurrentMediaTime()
+                )
             }
             if oldValue.floatingLyrics != settings.floatingLyrics {
                 if hasStarted || settings.floatingLyrics.isEnabled {
@@ -137,6 +157,15 @@ final class AppModel {
     var showingQuickSwitcher = false
     var showingLyricCardExporter = false
     var showingLyricsVersionPicker = false
+    var showingLyricJournal = false
+    var showingTapToTimeEditor = false
+    var cardExportOverrideQuote: SavedLyricQuote?
+    var menuBarWaveformLevels: [Double] = [0.25, 0.55, 0.35, 0.45]
+    var bookmarkFeedback = ""
+    var detectedBPM: Double?
+    private(set) var sleepTimerMode: SleepTimerMode = .off
+    private(set) var sleepTimerRemainingSeconds: TimeInterval?
+    private(set) var journalRevision = 0
     var alternateLyricsCandidates: [LyricsCandidate] = []
     var isLoadingAlternateLyrics = false
     var translatedLines: [Int: String] = [:]
@@ -161,6 +190,13 @@ final class AppModel {
     @ObservationIgnored private var hadHiddenForPause = false
     @ObservationIgnored private var pausedSince: TimeInterval?
     @ObservationIgnored private var vibeSelector = VibeThemeSelector()
+    @ObservationIgnored private var bpmEstimator = BPMEstimator()
+    @ObservationIgnored private var themeRotationEngine = ThemeRotationEngine()
+    @ObservationIgnored private var hasSeenInitialTrack = false
+    @ObservationIgnored private var sleepTimerTargetTime: TimeInterval?
+    @ObservationIgnored private var savedVolumeBeforeFade: Int?
+    @ObservationIgnored private var lastAppliedFadeVolume: Int?
+    @ObservationIgnored private var sleepTimerTask: Task<Void, Never>?
     @ObservationIgnored private var currentTrackID: String?
     @ObservationIgnored private var currentArtworkData: Data?
     @ObservationIgnored private var paletteAnimation: PaletteInterpolator?
@@ -179,6 +215,7 @@ final class AppModel {
         launchAtLoginManager: (any LaunchAtLoginManaging)? = nil,
         cacheDirectory: URL? = nil,
         legacyCacheDirectory: URL? = nil,
+        journalURL: URL? = nil,
         displaySleep: DisplaySleepController? = nil,
         updateChecker: UpdateChecker = UpdateChecker(),
         powerStateMonitor: PowerStateMonitor = PowerStateMonitor()
@@ -221,6 +258,13 @@ final class AppModel {
         self.powerStateMonitor = powerStateMonitor
         let cache = DiskTrackCacheStore(directory: cacheDirectory, legacyDirectory: legacyCacheDirectory)
         self.cache = cache
+        if let journalURL {
+            self.journalStore = LyricJournalStore(fileURL: journalURL)
+        } else if isRunningTests {
+            self.journalStore = LyricJournalStore(fileURL: nil)
+        } else {
+            self.journalStore = LyricJournalStore(fileURL: LyricJournalStore.defaultURL())
+        }
         self.secrets = KeychainSecretsStore()
         let coordinator = LyricsCoordinator.zeroKeyDefault
         self.lyricsCoordinator = coordinator
@@ -279,6 +323,16 @@ final class AppModel {
         if settings.miniPlayer.isEnabled {
             miniPlayerWindow.sync(with: settings.miniPlayer)
         }
+        if settings.desktopWallpaper.isEnabled {
+            desktopWallpaperWindow.sync(with: settings.desktopWallpaper, isPlaying: isPlaying)
+        }
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil, deepLinkHandler == nil {
+            let handler = DeepLinkEventHandler { [weak self] url in
+                _ = self?.handleDeepLink(url)
+            }
+            handler.register()
+            deepLinkHandler = handler
+        }
         setVisible(false)
     }
 
@@ -287,10 +341,16 @@ final class AppModel {
         hasStarted = false
         artworkRetryTask?.cancel()
         artworkRetryTask = nil
+        sleepTimerTask?.cancel()
+        sleepTimerTask = nil
         isVisible = false
         isPlayerWindowVisible = false
         floatingLyricsWindow.hide()
         miniPlayerWindow.hide()
+        desktopWallpaperWindow.hideAll()
+        trackToastWindow.dismiss()
+        deepLinkHandler?.unregister()
+        deepLinkHandler = nil
         syncLiveActivity()
         playbackTask?.cancel()
         playbackTask = nil
@@ -328,6 +388,7 @@ final class AppModel {
         state.showTranslation = settings.showLyricTranslation
         state.translatedLines = settings.showLyricTranslation ? translatedLines : [:]
         state.showDiagnosticsHUD = settings.showDiagnosticsHUD
+        state.detectedBPM = detectedBPM
         state.diagnostics = settings.showDiagnosticsHUD
             ? currentDiagnosticsSnapshot(allowsMotion: allowsMotion)
             : nil
@@ -363,11 +424,18 @@ final class AppModel {
             isPlayerWindowVisible ||
             settings.floatingLyrics.isEnabled ||
             settings.miniPlayer.isEnabled ||
-            (settings.showMenuBarLyricTicker && isPlaying)
+            settings.desktopWallpaper.isEnabled ||
+            sleepTimerMode != .off ||
+            (settings.showMenuBarLyricTicker && isPlaying) ||
+            (settings.notificationToast.showMenuBarWaveform && isPlaying)
     }
 
     var needsAudioCapture: Bool {
-        isVisible || isPlayerWindowVisible || settings.miniPlayer.isEnabled
+        isVisible ||
+            isPlayerWindowVisible ||
+            settings.miniPlayer.isEnabled ||
+            settings.desktopWallpaper.isEnabled ||
+            (settings.notificationToast.showMenuBarWaveform && isPlaying)
     }
 
     func setVisible(_ visible: Bool) {
@@ -423,14 +491,241 @@ final class AppModel {
         settings.customSceneProfiles.removeAll { $0.id == id && !$0.isBuiltIn }
     }
 
+    var savedQuotes: [SavedLyricQuote] {
+        _ = journalRevision
+        return journalStore.snapshot.quotes
+    }
+
+    var listeningHistory: [ListeningHistoryEntry] {
+        _ = journalRevision
+        return journalStore.snapshot.history
+    }
+
+    var breathingCycleDuration: TimeInterval {
+        settings.tempoLockedBreathing ? bpmEstimator.breathingDuration : 4.0
+    }
+
     func presentQuickSwitcher() {
         showingQuickSwitcher = true
         presentControlWindow()
     }
 
     func presentLyricCardExporter() {
+        cardExportOverrideQuote = nil
         showingLyricCardExporter = true
         presentControlWindow()
+    }
+
+    func presentLyricJournal() {
+        showingLyricJournal = true
+        presentControlWindow()
+    }
+
+    func presentTapToTimeEditor() {
+        showingTapToTimeEditor = true
+        presentControlWindow()
+    }
+
+    @discardableResult
+    func bookmarkCurrentLyricLine() -> SavedLyricQuote? {
+        guard let track = playback.track,
+              let lyrics = resolvedLyrics(for: frameState.lyrics, offset: currentLyricTimingOffset),
+              lyrics.quality != .instrumental,
+              !lyrics.lines.isEmpty else {
+            return nil
+        }
+        let lineIndex: Int
+        if let active = LyricsTimeline.activeLine(in: lyrics, at: playback.position), active < lyrics.lines.count {
+            lineIndex = active
+        } else {
+            lineIndex = 0
+        }
+        let text = lyrics.lines[lineIndex].text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        let quote = SavedLyricQuote(
+            text: text,
+            trackID: track.persistentID,
+            trackTitle: track.title,
+            artist: track.artist,
+            album: track.album,
+            timestamp: max(0, playback.position)
+        )
+        journalStore.addQuote(quote)
+        journalRevision += 1
+        bookmarkFeedback = "Saved quote"
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            if self?.bookmarkFeedback == "Saved quote" {
+                self?.bookmarkFeedback = ""
+            }
+        }
+        return quote
+    }
+
+    func deleteSavedQuote(id: String) {
+        journalStore.deleteQuote(id: id)
+        journalRevision += 1
+    }
+
+    func clearListeningHistory() {
+        journalStore.clearHistory()
+        journalRevision += 1
+    }
+
+    func exportQuoteAsCard(_ quote: SavedLyricQuote) {
+        showingLyricJournal = false
+        cardExportOverrideQuote = quote
+        showingLyricCardExporter = true
+        presentControlWindow()
+    }
+
+    func saveTapToTimeLyrics(_ timedLyrics: TimedTrackLyrics) async {
+        guard let track = playback.track else { return }
+        let enrichmentProvider = LocalRuleEnrichmentProvider()
+        let enrichment = (try? await enrichmentProvider.enrich(track: track, lyrics: timedLyrics))
+            ?? TrackEnrichment(cues: [], providerID: "local-rules")
+        let data = CachedTrackData(
+            lyrics: timedLyrics,
+            enrichment: enrichment,
+            lyricTimingOffset: currentLyricTimingOffset
+        )
+        try? await cache.save(data, for: track)
+        frameState.lyrics = timedLyrics
+        frameState.enrichment = enrichment
+        translatedLines = [:]
+        cachedShiftedLyrics = (nil, 0, nil)
+        importLyricsStatus = "Saved tap-synced lyrics"
+        showingTapToTimeEditor = false
+    }
+
+    func startSleepTimer(_ mode: SleepTimerMode) {
+        sleepTimerTask?.cancel()
+        sleepTimerTask = nil
+        lastAppliedFadeVolume = nil
+        if mode == .off {
+            cancelSleepTimer(restoreVolume: true)
+            return
+        }
+        sleepTimerMode = mode
+        switch mode {
+        case let .minutes(mins):
+            let clamped = max(1, min(240, mins))
+            sleepTimerMode = .minutes(clamped)
+            let duration = TimeInterval(clamped * 60)
+            sleepTimerTargetTime = CACurrentMediaTime() + duration
+            sleepTimerRemainingSeconds = duration
+            startSleepTimerLoop()
+        case .endOfTrack:
+            sleepTimerTargetTime = nil
+            sleepTimerRemainingSeconds = nil
+        case .off:
+            break
+        }
+        syncLiveActivity()
+    }
+
+    func cancelSleepTimer(restoreVolume: Bool = true) {
+        sleepTimerTask?.cancel()
+        sleepTimerTask = nil
+        sleepTimerMode = .off
+        sleepTimerTargetTime = nil
+        sleepTimerRemainingSeconds = nil
+        lastAppliedFadeVolume = nil
+        if restoreVolume, let saved = savedVolumeBeforeFade {
+            savedVolumeBeforeFade = nil
+            Task { [weak self] in
+                try? await self?.musicCoordinator.engine.setSoundVolume(saved)
+            }
+        } else {
+            savedVolumeBeforeFade = nil
+        }
+        syncLiveActivity()
+    }
+
+    private func startSleepTimerLoop() {
+        sleepTimerTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, self.sleepTimerMode != .off else { break }
+                guard let target = self.sleepTimerTargetTime else { break }
+                let remaining = max(0, target - CACurrentMediaTime())
+                self.sleepTimerRemainingSeconds = remaining
+                if remaining <= SleepTimerPolicy.defaultFadeWindowSeconds {
+                    if self.savedVolumeBeforeFade == nil {
+                        self.savedVolumeBeforeFade = try? await self.musicCoordinator.engine.soundVolume()
+                    }
+                    if let baseVolume = self.savedVolumeBeforeFade {
+                        let factor = SleepTimerPolicy.fadeVolumeFactor(remainingSeconds: remaining)
+                        let faded = Int((Double(baseVolume) * factor).rounded())
+                        if self.lastAppliedFadeVolume != faded {
+                            self.lastAppliedFadeVolume = faded
+                            try? await self.musicCoordinator.engine.setSoundVolume(faded)
+                        }
+                    }
+                }
+                if remaining <= 0 {
+                    await self.finishSleepTimer()
+                    break
+                }
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+        }
+    }
+
+    private func finishSleepTimer() async {
+        let restore = savedVolumeBeforeFade
+        sleepTimerTask?.cancel()
+        sleepTimerTask = nil
+        sleepTimerMode = .off
+        sleepTimerTargetTime = nil
+        sleepTimerRemainingSeconds = nil
+        savedVolumeBeforeFade = nil
+        lastAppliedFadeVolume = nil
+        try? await musicCoordinator.engine.pause()
+        if let restore {
+            try? await musicCoordinator.engine.setSoundVolume(restore)
+        }
+        floatingLyricsWindow.hide()
+        miniPlayerWindow.hide()
+        if lifecycle != .menuBarIdle {
+            displays.hideDedicated()
+        }
+        syncLiveActivity()
+    }
+
+    @discardableResult
+    func handleDeepLink(_ url: URL) -> Bool {
+        guard let link = LyromorphDeepLink.parse(url) else { return false }
+        switch link {
+        case .open:
+            presentControlWindow()
+        case .toggleDisplay:
+            toggleDedicatedDisplay()
+        case .toggleFloatingLyrics:
+            settings.floatingLyrics.isEnabled.toggle()
+        case .toggleMiniPlayer:
+            settings.miniPlayer.isEnabled.toggle()
+        case .toggleWallpaper:
+            settings.desktopWallpaper.isEnabled.toggle()
+        case .showLyrics:
+            presentControlWindow()
+            presentLyricsVersionPicker()
+        case .exportCard:
+            presentLyricCardExporter()
+        case let .selectTheme(theme):
+            settings.selectedTheme = theme
+        case let .applyScene(name):
+            if let profile = allSceneProfiles.first(where: {
+                $0.id.caseInsensitiveCompare(name) == .orderedSame ||
+                    $0.name.caseInsensitiveCompare(name) == .orderedSame
+            }) {
+                applySceneProfile(profile)
+            } else {
+                return false
+            }
+        case let .sleepTimer(minutes):
+            startSleepTimer(minutes == 0 ? .off : .minutes(minutes))
+        }
+        return true
     }
 
     func presentLyricsVersionPicker() {
@@ -578,7 +873,8 @@ final class AppModel {
             audioSource: frameState.audio.isFallbackAmbient ? "Ambient Fallback" : "Live Tap",
             powerMode: power.label,
             lyricOffsetSeconds: currentLyricTimingOffset,
-            lyricsProvider: frameState.lyrics?.providerID ?? "none"
+            lyricsProvider: frameState.lyrics?.providerID ?? "none",
+            detectedBPM: detectedBPM
         )
     }
 
@@ -964,6 +1260,18 @@ final class AppModel {
             for await snapshot in self.audioEngine.snapshots {
                 self.lastRawAudioSnapshot = snapshot
                 let shaped = self.settings.audioGain.apply(to: snapshot)
+                let bpm = self.bpmEstimator.ingest(audio: shaped, now: CACurrentMediaTime())
+                if self.detectedBPM != bpm {
+                    self.detectedBPM = bpm
+                }
+                if self.settings.notificationToast.showMenuBarWaveform && self.isPlaying {
+                    self.menuBarWaveformLevels = [
+                        Double(min(1, max(0.1, shaped.bass))),
+                        Double(min(1, max(0.1, shaped.mid))),
+                        Double(min(1, max(0.1, shaped.treble))),
+                        Double(min(1, max(0.1, shaped.rms)))
+                    ]
+                }
                 if self.frameTask == nil {
                     self.frameState.audio = shaped
                 } else {
@@ -1039,6 +1347,9 @@ final class AppModel {
         evaluateAutoHideForPause(isPlaying: resolved.isPlaying, now: now)
         if wasPlaying != resolved.isPlaying {
             syncLiveActivity()
+            if settings.desktopWallpaper.isEnabled {
+                desktopWallpaperWindow.sync(with: settings.desktopWallpaper, isPlaying: resolved.isPlaying)
+            }
         }
 
         if currentTrackID == trackID {
@@ -1052,6 +1363,7 @@ final class AppModel {
             }
             return
         }
+        let previousTrackID = currentTrackID
         currentTrackID = trackID
         currentArtworkData = newArtwork
         artworkRetryTask?.cancel()
@@ -1062,15 +1374,37 @@ final class AppModel {
         translationStatus = ""
         alternateLyricsCandidates = []
         vibeSelector.reset()
+        bpmEstimator.reset()
+        detectedBPM = nil
         frameState.lyrics = nil
         frameState.enrichment = nil
+        if previousTrackID != nil, sleepTimerMode == .endOfTrack {
+            Task { await self.finishSleepTimer() }
+        }
         guard let track = resolved.track else {
             paletteAnimation = PaletteInterpolator(from: frameState.resolvedArtworkPalette, to: .neutral, startedAt: CACurrentMediaTime())
             frameState.artworkPalette = .neutral
             return
         }
-        if let pinned = settings.pinnedThemesByTrackID[track.persistentID], settings.selectedTheme != pinned {
-            settings.selectedTheme = pinned
+        journalStore.recordTrack(track)
+        journalRevision += 1
+        let isSubsequentTrack = hasSeenInitialTrack
+        hasSeenInitialTrack = true
+        if let pinned = settings.pinnedThemesByTrackID[track.persistentID] {
+            if settings.selectedTheme != pinned {
+                settings.selectedTheme = pinned
+            }
+        } else if isSubsequentTrack,
+                  let rotated = themeRotationEngine.nextThemeOnTrackChange(config: settings.themeRotation, now: now),
+                  settings.selectedTheme != rotated {
+            settings.selectedTheme = rotated
+        }
+        if isSubsequentTrack, settings.notificationToast.isEnabled {
+            trackToastWindow.show(
+                track: track,
+                palette: frameState.resolvedArtworkPalette,
+                durationSeconds: settings.notificationToast.durationSeconds
+            )
         }
         Task { await pipeline.start(for: track) }
         if newArtwork != nil {
@@ -1142,6 +1476,11 @@ final class AppModel {
                     ), self.settings.selectedTheme != recommended {
                         self.settings.selectedTheme = recommended
                     }
+                } else if self.isPlaying,
+                          self.currentTrackID.flatMap({ self.settings.pinnedThemesByTrackID[$0] }) == nil,
+                          let rotated = self.themeRotationEngine.nextThemeIfDue(config: self.settings.themeRotation, now: now),
+                          self.settings.selectedTheme != rotated {
+                    self.settings.selectedTheme = rotated
                 }
                 self.evaluateAutoHideForPause(isPlaying: self.isPlaying, now: now)
                 if let paletteAnimation = self.paletteAnimation {

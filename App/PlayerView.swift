@@ -162,17 +162,76 @@ struct PlayerView: View {
         }
         .sheet(isPresented: Binding(
             get: { model.showingLyricCardExporter },
-            set: { model.showingLyricCardExporter = $0 }
+            set: {
+                model.showingLyricCardExporter = $0
+                if !$0 { model.cardExportOverrideQuote = nil }
+            }
         )) {
             let currentFrame = model.frameState(for: CGSize(width: 800, height: 600))
+            let quote = model.cardExportOverrideQuote
+            let cardTrack: TrackMetadata? = quote.map {
+                TrackMetadata(
+                    persistentID: $0.trackID,
+                    title: $0.trackTitle,
+                    artist: $0.artist,
+                    album: $0.album,
+                    duration: currentFrame.playback.track?.persistentID == $0.trackID ? (currentFrame.playback.track?.duration ?? 0) : 0,
+                    artworkData: currentFrame.playback.track?.persistentID == $0.trackID ? currentFrame.playback.track?.artworkData : nil
+                )
+            } ?? currentFrame.playback.track
             let activeLineIdx = currentFrame.lyrics.flatMap { LyricsTimeline.activeLine(in: $0, at: currentFrame.playback.position) }
             LyricCardExportSheet(
-                track: currentFrame.playback.track,
+                track: cardTrack,
                 lyrics: currentFrame.lyrics,
                 palette: currentFrame.resolvedArtworkPalette,
                 typography: model.settings.typography,
                 initialSelectedLineIndex: activeLineIdx,
-                onDismiss: { model.showingLyricCardExporter = false }
+                overrideLines: quote.map { [$0.text] },
+                onDismiss: {
+                    model.cardExportOverrideQuote = nil
+                    model.showingLyricCardExporter = false
+                }
+            )
+        }
+        .sheet(isPresented: Binding(
+            get: { model.showingLyricJournal },
+            set: { model.showingLyricJournal = $0 }
+        )) {
+            LyricJournalView(
+                quotes: model.savedQuotes,
+                history: model.listeningHistory,
+                currentTrackID: model.playback.track?.persistentID,
+                onSeek: { position in
+                    model.transportActions().seek(position)
+                },
+                onExportQuote: { quote in
+                    model.exportQuoteAsCard(quote)
+                },
+                onDeleteQuote: { id in
+                    model.deleteSavedQuote(id: id)
+                },
+                onClearHistory: {
+                    model.clearListeningHistory()
+                },
+                onDismiss: { model.showingLyricJournal = false }
+            )
+        }
+        .sheet(isPresented: Binding(
+            get: { model.showingTapToTimeEditor },
+            set: { model.showingTapToTimeEditor = $0 }
+        )) {
+            let currentFrame = model.frameState(for: CGSize(width: 800, height: 600))
+            TapToTimeEditorView(
+                trackTitle: currentFrame.playback.track?.title ?? "Current Track",
+                trackDuration: currentFrame.playback.duration,
+                initialLines: currentFrame.lyrics?.lines.map(\.text) ?? [],
+                currentPosition: { model.playback.position },
+                isPlaying: model.isPlaying,
+                onTogglePlayPause: { model.transportActions().playPause() },
+                onSave: { timed in
+                    Task { await model.saveTapToTimeLyrics(timed) }
+                },
+                onDismiss: { model.showingTapToTimeEditor = false }
             )
         }
         .sheet(isPresented: Binding(
@@ -199,6 +258,8 @@ struct PlayerView: View {
                     .keyboardShortcut("k", modifiers: .command)
                 Button("Export Lyric Card") { model.presentLyricCardExporter() }
                     .keyboardShortcut("s", modifiers: [.command, .shift])
+                Button("Bookmark Lyric Line") { _ = model.bookmarkCurrentLyricLine() }
+                    .keyboardShortcut("b", modifiers: .command)
                 Button("Lyrics Earlier") {
                     model.adjustLyricTimingOffset(by: -CachedTrackData.timingOffsetStep)
                 }
@@ -627,7 +688,7 @@ struct PlayerView: View {
                 .frame(width: max(1, frame.viewport.width), height: max(1, frame.viewport.height))
                 .scaleEffect(breathing && allowsMotion ? 1.022 : 1)
                 .animation(
-                    allowsMotion ? .easeInOut(duration: 4.0).repeatForever(autoreverses: true) : nil,
+                    allowsMotion ? .easeInOut(duration: model.breathingCycleDuration).repeatForever(autoreverses: true) : nil,
                     value: breathing
                 )
                 .clipped()
@@ -856,10 +917,25 @@ struct PlayerView: View {
             }
             .help("Switch LRCLIB lyrics version")
 
+            Button("Tap-Sync") {
+                model.presentTapToTimeEditor()
+            }
+            .help("Tap-to-time lyrics creator")
+
             Button("Card") {
                 model.presentLyricCardExporter()
             }
             .help("Export shareable lyric card (⌘⇧S)")
+
+            Button {
+                _ = model.bookmarkCurrentLyricLine()
+            } label: {
+                Image(systemName: model.bookmarkFeedback.isEmpty ? "bookmark" : "bookmark.fill")
+                    .foregroundStyle(model.bookmarkFeedback.isEmpty ? .white.opacity(0.85) : Color.accentColor)
+            }
+            .disabled(model.playback.track == nil)
+            .help("Bookmark current lyric line (⌘B)")
+            .accessibilityLabel("Bookmark current lyric line")
 
             Button {
                 if model.isCurrentTrackThemePinned {
@@ -904,9 +980,32 @@ struct PlayerView: View {
                 Button("Reset Offset (0 ms)") { model.resetLyricTimingOffset() }
                 Divider()
                 Button("Switch Lyrics Version…") { model.presentLyricsVersionPicker() }
+                Button("Tap-to-Time Sync…") { model.presentTapToTimeEditor() }
                 Button("Import Lyrics (.lrc/.ttml)…") { presentLyricsImportPanel(for: model) }
+                Button("Bookmark Current Line (⌘B)") { _ = model.bookmarkCurrentLyricLine() }
+                Button("Saved Lines & History…") { model.presentLyricJournal() }
                 Button("Export Lyric Card… (⌘⇧S)") { model.presentLyricCardExporter() }
             }
+            Menu("Sleep Timer (\(model.sleepTimerMode.displayName))") {
+                Button("Off") { model.startSleepTimer(.off) }
+                Divider()
+                ForEach([15, 30, 45, 60], id: \.self) { mins in
+                    Button("\(mins) min") { model.startSleepTimer(.minutes(mins)) }
+                }
+                Button("End of Track") { model.startSleepTimer(.endOfTrack) }
+                if let remaining = model.sleepTimerRemainingSeconds {
+                    Divider()
+                    Text("Remaining: \(SleepTimerPolicy.formattedRemaining(remaining))")
+                }
+            }
+            Toggle("Live Desktop Wallpaper", isOn: Binding(
+                get: { model.settings.desktopWallpaper.isEnabled },
+                set: { model.settings.desktopWallpaper.isEnabled = $0 }
+            ))
+            Toggle("Auto-Cycle Theme Deck", isOn: Binding(
+                get: { model.settings.themeRotation.isEnabled },
+                set: { model.settings.themeRotation.isEnabled = $0 }
+            ))
             Toggle("Romanized Subtitles", isOn: Binding(
                 get: { model.settings.showRomanization },
                 set: { model.settings.showRomanization = $0 }

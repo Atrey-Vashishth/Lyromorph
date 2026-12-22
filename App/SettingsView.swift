@@ -211,6 +211,134 @@ struct SettingsView: View {
                 }
             }
 
+            Section("Live Desktop Wallpaper") {
+                Toggle("Enable live desktop wallpaper", isOn: Binding(
+                    get: { model.settings.desktopWallpaper.isEnabled },
+                    set: { model.settings.desktopWallpaper.isEnabled = $0 }
+                ))
+                Toggle("Dim wallpaper when paused", isOn: Binding(
+                    get: { model.settings.desktopWallpaper.dimWhenPaused },
+                    set: { model.settings.desktopWallpaper.dimWhenPaused = $0 }
+                ))
+                Slider(
+                    value: Binding(
+                        get: { model.settings.desktopWallpaper.opacity },
+                        set: { model.settings.desktopWallpaper.opacity = $0 }
+                    ),
+                    in: 0.25...1.0,
+                    step: 0.05
+                ) {
+                    Text("Wallpaper opacity")
+                    Text("\(Int((model.settings.desktopWallpaper.opacity * 100).rounded()))%")
+                        .font(.system(size: 12, design: .monospaced))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+                Text("Renders click-through ambient visuals behind your desktop icons across all displays.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("Track Toast & Menu-Bar Waveform") {
+                Toggle("Show track-change toast banner", isOn: Binding(
+                    get: { model.settings.notificationToast.isEnabled },
+                    set: { model.settings.notificationToast.isEnabled = $0 }
+                ))
+                Slider(
+                    value: Binding(
+                        get: { model.settings.notificationToast.durationSeconds },
+                        set: { model.settings.notificationToast.durationSeconds = $0 }
+                    ),
+                    in: 1.5...8.0,
+                    step: 0.5
+                ) {
+                    Text("Toast duration")
+                    Text("\(model.settings.notificationToast.durationSeconds, specifier: "%.1f")s")
+                        .font(.system(size: 12, design: .monospaced))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+                Toggle("Show live waveform in menu bar", isOn: Binding(
+                    get: { model.settings.notificationToast.showMenuBarWaveform },
+                    set: { model.settings.notificationToast.showMenuBarWaveform = $0 }
+                ))
+            }
+
+            Section("Theme Rotation Deck") {
+                Toggle("Auto-cycle curated themes", isOn: Binding(
+                    get: { model.settings.themeRotation.isEnabled },
+                    set: { model.settings.themeRotation.isEnabled = $0 }
+                ))
+                Picker("Cycle trigger", selection: Binding(
+                    get: { model.settings.themeRotation.trigger },
+                    set: { model.settings.themeRotation.trigger = $0 }
+                )) {
+                    ForEach(ThemeRotationTrigger.allCases, id: \.self) { trigger in
+                        Text(trigger.displayName).tag(trigger)
+                    }
+                }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), alignment: .leading)], spacing: 6) {
+                    ForEach(ThemeRotationConfig.defaultThemes, id: \.self) { theme in
+                        Toggle(theme.displayName, isOn: Binding(
+                            get: { model.settings.themeRotation.themes.contains(theme) },
+                            set: { included in
+                                var list = model.settings.themeRotation.themes
+                                if included {
+                                    if !list.contains(theme) { list.append(theme) }
+                                } else {
+                                    list.removeAll { $0 == theme }
+                                }
+                                model.settings.themeRotation.themes = list
+                            }
+                        ))
+                        .font(.caption)
+                    }
+                }
+            }
+
+            Section("Tempo & Sleep Timer") {
+                Toggle("Tempo-locked breathing animation", isOn: Binding(
+                    get: { model.settings.tempoLockedBreathing },
+                    set: { model.settings.tempoLockedBreathing = $0 }
+                ))
+                if let bpm = model.detectedBPM {
+                    Text("Detected tempo: \(Int(bpm.rounded())) BPM")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                HStack(spacing: 8) {
+                    ForEach([15, 30, 45, 60], id: \.self) { mins in
+                        Button("\(mins)m") { model.startSleepTimer(.minutes(mins)) }
+                            .controlSize(.small)
+                    }
+                    Button("End of Track") { model.startSleepTimer(.endOfTrack) }
+                        .controlSize(.small)
+                    if model.sleepTimerMode != .off {
+                        Button("Cancel") { model.cancelSleepTimer() }
+                            .controlSize(.small)
+                    }
+                }
+                if let remaining = model.sleepTimerRemainingSeconds {
+                    Text("Sleep timer active: \(SleepTimerPolicy.formattedRemaining(remaining)) remaining (15s gentle fade-out)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if model.sleepTimerMode == .endOfTrack {
+                    Text("Sleep timer active: pausing at end of current track.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Section("Automation URLs (lyromorph://)") {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("lyromorph://open · toggle-display · toggle-floating · toggle-mini · toggle-wallpaper")
+                    Text("lyromorph://lyrics · export-card · theme/<id> · scene/<name> · sleep/<minutes|off>")
+                }
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+            }
+
             Section("Audio Reactivity") {
                 Slider(
                     value: Binding(

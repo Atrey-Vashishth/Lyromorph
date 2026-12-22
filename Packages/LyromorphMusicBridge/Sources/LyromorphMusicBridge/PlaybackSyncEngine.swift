@@ -218,6 +218,19 @@ public actor PlaybackSyncEngine: PlaybackSource {
         reanchor(track: track, state: state, position: seconds, at: time)
     }
 
+    public func soundVolume() async throws -> Int {
+        try await scripting.soundVolume()
+    }
+
+    public func setSoundVolume(_ volume: Int) async throws {
+        try await scripting.setSoundVolume(min(100, max(0, volume)))
+    }
+
+    public func pause() async throws {
+        try await scripting.pause()
+        await refresh()
+    }
+
     private func snapshot(at time: TimeInterval) -> PlaybackSnapshot {
         PlaybackSnapshot(
             track: track,

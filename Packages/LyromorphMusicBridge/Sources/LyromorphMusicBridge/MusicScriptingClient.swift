@@ -29,10 +29,25 @@ public protocol MusicScripting: Sendable {
     func previousTrack() async throws
     func seek(to seconds: TimeInterval) async throws
     func setFavorited(_ favorited: Bool, forTrackID trackID: String) async throws
+    func soundVolume() async throws -> Int
+    func setSoundVolume(_ volume: Int) async throws
+    func pause() async throws
 }
 
 public extension MusicScripting {
     func setFavorited(_ favorited: Bool, forTrackID trackID: String) async throws {
+        throw MusicBridgeError.unavailable
+    }
+
+    func soundVolume() async throws -> Int {
+        throw MusicBridgeError.unavailable
+    }
+
+    func setSoundVolume(_ volume: Int) async throws {
+        throw MusicBridgeError.unavailable
+    }
+
+    func pause() async throws {
         throw MusicBridgeError.unavailable
     }
 }
@@ -152,6 +167,29 @@ public actor MusicScriptingClient: MusicScripting {
                 throw MusicBridgeError.unavailable
             }
             object.setValue(favorited, forKey: "favorited")
+        }
+    }
+
+    public func soundVolume() async throws -> Int {
+        try withPermission {
+            let app = try runningApplication()
+            guard let value = number(app.value(forKey: "soundVolume")) else {
+                throw MusicBridgeError.unavailable
+            }
+            return min(100, max(0, Int(value.rounded())))
+        }
+    }
+
+    public func setSoundVolume(_ volume: Int) async throws {
+        try withPermission {
+            let clamped = min(100, max(0, volume))
+            try runningApplication().setValue(clamped, forKey: "soundVolume")
+        }
+    }
+
+    public func pause() async throws {
+        try withPermission {
+            _ = try runningApplication().perform(Selector(("pause")))
         }
     }
 

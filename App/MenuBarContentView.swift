@@ -193,9 +193,53 @@ struct MenuBarContentView: View {
                 Button("Reset Offset") { model.resetLyricTimingOffset() }
                 Divider()
                 Button("Switch Lyrics Version…") { model.presentLyricsVersionPicker() }
+                Button("Tap-to-Time Lyrics…") { model.presentTapToTimeEditor() }
                 Button("Import Lyrics (.lrc/.ttml)…") { presentLyricsImportPanel(for: model) }
+                Button("Saved Lines & History…") { model.presentLyricJournal() }
                 Button("Export Lyric Card…") { model.presentLyricCardExporter() }
             }
+
+            Menu(sleepTimerMenuTitle) {
+                Button("Off") { model.startSleepTimer(.off) }
+                Divider()
+                ForEach([15, 30, 45, 60], id: \.self) { mins in
+                    Button {
+                        model.startSleepTimer(.minutes(mins))
+                    } label: {
+                        if model.sleepTimerMode == .minutes(mins) {
+                            Label("\(mins) min", systemImage: "checkmark")
+                        } else {
+                            Text("\(mins) min")
+                        }
+                    }
+                }
+                Button {
+                    model.startSleepTimer(.endOfTrack)
+                } label: {
+                    if model.sleepTimerMode == .endOfTrack {
+                        Label("End of Track", systemImage: "checkmark")
+                    } else {
+                        Text("End of Track")
+                    }
+                }
+            }
+
+            Toggle("Live Desktop Wallpaper", isOn: Binding(
+                get: { model.settings.desktopWallpaper.isEnabled },
+                set: { model.settings.desktopWallpaper.isEnabled = $0 }
+            ))
+            Toggle("Track-Change Toast", isOn: Binding(
+                get: { model.settings.notificationToast.isEnabled },
+                set: { model.settings.notificationToast.isEnabled = $0 }
+            ))
+            Toggle("Menu-Bar Live Waveform", isOn: Binding(
+                get: { model.settings.notificationToast.showMenuBarWaveform },
+                set: { model.settings.notificationToast.showMenuBarWaveform = $0 }
+            ))
+            Toggle("Theme Rotation Deck", isOn: Binding(
+                get: { model.settings.themeRotation.isEnabled },
+                set: { model.settings.themeRotation.isEnabled = $0 }
+            ))
 
             Toggle("Floating Lyrics Overlay", isOn: Binding(
                 get: { model.settings.floatingLyrics.isEnabled },
@@ -438,6 +482,13 @@ struct MenuBarContentView: View {
         } else {
             Text("Play something in Apple Music or Spotify")
         }
+    }
+
+    private var sleepTimerMenuTitle: String {
+        if let remaining = model.sleepTimerRemainingSeconds {
+            return "Sleep Timer (\(SleepTimerPolicy.formattedRemaining(remaining)))"
+        }
+        return model.sleepTimerMode == .endOfTrack ? "Sleep Timer (End of Track)" : "Sleep Timer"
     }
 
     private func displayModeTitle(_ mode: DisplayMode) -> String {

@@ -206,6 +206,7 @@ public struct VisualizerFrameState: Sendable {
     public var showDiagnosticsHUD: Bool
     public var diagnostics: DiagnosticsSnapshot?
     public var targetFPS: Int
+    public var detectedBPM: Double?
 
     public var resolvedArtworkPalette: ColorPalette {
         artworkPalette ?? palette
@@ -230,7 +231,8 @@ public struct VisualizerFrameState: Sendable {
         translatedLines: [Int: String] = [:],
         showDiagnosticsHUD: Bool = false,
         diagnostics: DiagnosticsSnapshot? = nil,
-        targetFPS: Int = 60
+        targetFPS: Int = 60,
+        detectedBPM: Double? = nil
     ) {
         self.playback = playback
         self.audio = audio
@@ -251,5 +253,6 @@ public struct VisualizerFrameState: Sendable {
         self.showDiagnosticsHUD = showDiagnosticsHUD
         self.diagnostics = diagnostics
         self.targetFPS = min(120, max(0, targetFPS))
+        self.detectedBPM = detectedBPM.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
     }
 }

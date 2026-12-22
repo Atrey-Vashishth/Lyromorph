@@ -172,6 +172,7 @@ public struct LyricCardExportSheet: View {
     public let palette: ColorPalette
     public let typography: TypographySettings
     public let initialSelectedLineIndex: Int?
+    public let overrideLines: [String]?
     public let onDismiss: () -> Void
 
     @State private var selectedIndices: [Int] = []
@@ -184,6 +185,7 @@ public struct LyricCardExportSheet: View {
         palette: ColorPalette,
         typography: TypographySettings,
         initialSelectedLineIndex: Int? = nil,
+        overrideLines: [String]? = nil,
         onDismiss: @escaping () -> Void
     ) {
         self.track = track
@@ -191,6 +193,7 @@ public struct LyricCardExportSheet: View {
         self.palette = palette
         self.typography = typography
         self.initialSelectedLineIndex = initialSelectedLineIndex
+        self.overrideLines = overrideLines
         self.onDismiss = onDismiss
     }
 
@@ -200,7 +203,9 @@ public struct LyricCardExportSheet: View {
 
     private var currentPayload: LyricCardPayload {
         let chosenLines: [String]
-        if selectedIndices.isEmpty {
+        if let overrideLines, !overrideLines.isEmpty {
+            chosenLines = overrideLines
+        } else if selectedIndices.isEmpty {
             chosenLines = lines.prefix(2).map(\.text)
         } else {
             chosenLines = selectedIndices.sorted().compactMap { index in
