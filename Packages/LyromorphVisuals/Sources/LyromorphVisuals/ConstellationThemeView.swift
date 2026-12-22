@@ -81,7 +81,7 @@ public struct ConstellationThemeView: VisualizerTheme {
                     showsClock: state.showsClock,
                     edgeThickness: state.edgeGlow.thickness
                 )
-                TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !state.allowsAmbientMotion)) { context in
+                TimelineView(.animation(minimumInterval: state.targetFPS <= 30 ? 1.0 / 30.0 : 1.0 / 60.0, paused: !state.allowsAmbientMotion)) { context in
                     Canvas { graphics, size in
                         drawStars(
                             graphics: graphics,

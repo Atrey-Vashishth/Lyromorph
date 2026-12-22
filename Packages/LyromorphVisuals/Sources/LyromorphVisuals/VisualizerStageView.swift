@@ -67,6 +67,7 @@ public struct VisualizerStageView: View {
                     onDisplayModeSelected: onDisplayModeSelected,
                     onThemeSelected: onThemeSelected
                 )
+                .equatable()
             }
             if effectiveState.showsClock && theme != .minimalCanvas {
                 LockScreenClockOverlay(palette: effectiveState.palette)

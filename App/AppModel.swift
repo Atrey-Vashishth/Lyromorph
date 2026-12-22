@@ -111,6 +111,8 @@ final class AppModel {
     @ObservationIgnored private var credentialOperations = LatestOperation()
     @ObservationIgnored private var favoriteOperations = LatestOperation()
     @ObservationIgnored private var lastRawAudioSnapshot: AudioEnergySnapshot = .zero
+    @ObservationIgnored private var pendingAudioSnapshot: AudioEnergySnapshot?
+    @ObservationIgnored private var cachedShiftedLyrics: (source: TimedTrackLyrics?, offset: TimeInterval, result: TimedTrackLyrics?) = (nil, 0, nil)
     @ObservationIgnored private var lastFrameTickAt: TimeInterval?
 
     init(
@@ -234,7 +236,7 @@ final class AppModel {
         state.showsClock = settings.showsClock
         state.typography = settings.typography
         state.backgroundMode = settings.backgroundMode
-        state.lyrics = frameState.lyrics?.shifted(by: currentLyricTimingOffset)
+        state.lyrics = resolvedLyrics(for: frameState.lyrics, offset: currentLyricTimingOffset)
         let allowsMotion = MotionPolicy.allowsAmbientMotion(
             systemReducedMotion: systemReduceMotion,
             userPaused: settings.ambientMotionPaused
@@ -261,6 +263,17 @@ final class AppModel {
             secondaryText: settings.secondaryTextOverride
         )
         return state
+    }
+
+    private func resolvedLyrics(for source: TimedTrackLyrics?, offset: TimeInterval) -> TimedTrackLyrics? {
+        guard let source else { return nil }
+        guard offset != 0 else { return source }
+        if cachedShiftedLyrics.source == source && cachedShiftedLyrics.offset == offset {
+            return cachedShiftedLyrics.result
+        }
+        let shifted = source.shifted(by: offset)
+        cachedShiftedLyrics = (source, offset, shifted)
+        return shifted
     }
 
     var needsFrameLoop: Bool {
@@ -792,8 +805,16 @@ final class AppModel {
             guard let self else { return }
             for await snapshot in self.audioEngine.snapshots {
                 self.lastRawAudioSnapshot = snapshot
-                self.frameState.audio = self.settings.audioGain.apply(to: snapshot)
-                self.audioPermission = self.audioEngine.capturePermission
+                let shaped = self.settings.audioGain.apply(to: snapshot)
+                if self.frameTask == nil {
+                    self.frameState.audio = shaped
+                } else {
+                    self.pendingAudioSnapshot = shaped
+                }
+                let permission = self.audioEngine.capturePermission
+                if self.audioPermission != permission {
+                    self.audioPermission = permission
+                }
             }
         }
     }
@@ -924,16 +945,25 @@ final class AppModel {
             while !Task.isCancelled && self.needsFrameLoop {
                 let snapshot = await self.musicCoordinator.engine.currentSnapshot()
                 self.handlePlayback(snapshot)
-                if let paletteAnimation {
+                if let pendingAudio = self.pendingAudioSnapshot {
+                    self.pendingAudioSnapshot = nil
+                    if self.isPlaying || self.frameState.audio != pendingAudio {
+                        self.frameState.audio = pendingAudio
+                    }
+                }
+                let now = CACurrentMediaTime()
+                if let paletteAnimation = self.paletteAnimation {
                     let allowsMotion = MotionPolicy.allowsAmbientMotion(
                         systemReducedMotion: self.systemReduceMotion,
                         userPaused: self.settings.ambientMotionPaused
                     )
-                    let interpolated = paletteAnimation.palette(at: CACurrentMediaTime(), allowsMotion: allowsMotion)
+                    let interpolated = paletteAnimation.palette(at: now, allowsMotion: allowsMotion)
                     self.frameState.artworkPalette = interpolated
                     self.frameState.palette = interpolated
+                    if paletteAnimation.isFinished(at: now, allowsMotion: allowsMotion) {
+                        self.paletteAnimation = nil
+                    }
                 }
-                let now = CACurrentMediaTime()
                 if let lastTick = self.lastFrameTickAt {
                     let delta = now - lastTick
                     if delta > 0.001 {
@@ -950,7 +980,9 @@ final class AppModel {
                     isActive: self.isVisible || self.isPlayerWindowVisible
                 )
                 let targetFPS = self.currentTargetFPS(allowsMotion: allowsMotion)
-                let intervalMs = PowerPacingPolicy.frameLoopIntervalMilliseconds(targetFPS: targetFPS)
+                let intervalMs = (!self.isPlaying && self.paletteAnimation == nil)
+                    ? 100
+                    : max(16, PowerPacingPolicy.frameLoopIntervalMilliseconds(targetFPS: targetFPS))
                 try? await Task.sleep(for: .milliseconds(intervalMs))
             }
         }

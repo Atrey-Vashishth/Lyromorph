@@ -63,7 +63,11 @@ struct DisplayModeMenu: View {
     }
 }
 
-struct DedicatedControlsOverlay: View {
+struct DedicatedControlsOverlay: View, Equatable {
+    nonisolated static func == (lhs: DedicatedControlsOverlay, rhs: DedicatedControlsOverlay) -> Bool {
+        lhs.displayMode == rhs.displayMode && lhs.activeTheme == rhs.activeTheme
+    }
+
     let displayMode: DisplayMode
     var activeTheme: VisualizerThemeKind?
     let onDisplayModeSelected: @Sendable (DisplayMode) -> Void

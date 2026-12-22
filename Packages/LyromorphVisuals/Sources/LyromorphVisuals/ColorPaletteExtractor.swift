@@ -47,6 +47,10 @@ public struct PaletteInterpolator: Sendable {
         guard allowsMotion else { return target }
         return source.interpolated(to: target, progress: (time - startedAt) / Self.duration)
     }
+
+    public func isFinished(at time: TimeInterval, allowsMotion: Bool = true) -> Bool {
+        !allowsMotion || (time - startedAt) >= Self.duration - 0.000_001
+    }
 }
 
 public enum ColorPaletteExtractor {

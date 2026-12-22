@@ -364,14 +364,15 @@ struct PlayerView: View {
         return ZStack {
             oledBaseColor.ignoresSafeArea()
 
-            // Atmospheric blurred artwork backdrop with calibrated dark contrast scrims
-            if frame.playback.track?.artworkData != nil {
-                PlayerArtwork(track: frame.playback.track, palette: frame.palette, contentMode: .fill)
+            // Pre-blurred cached artwork backdrop with calibrated dark contrast scrims
+            if let blurredBackdrop = ArtworkImageCache.blurredBackdrop(for: frame.playback.track) {
+                Image(nsImage: blurredBackdrop)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fill)
                     .frame(width: max(1, frame.viewport.width), height: max(1, frame.viewport.height))
-                    .blur(radius: 64)
-                    .saturation(1.25)
                     .opacity(0.42)
-                    .scaleEffect(1.24)
+                    .scaleEffect(1.18)
                     .clipped()
                     .allowsHitTesting(false)
             } else {

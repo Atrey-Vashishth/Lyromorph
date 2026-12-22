@@ -38,4 +38,10 @@ final class PresentationFrameTests: XCTestCase {
         instrumental.lyrics?.quality = .instrumental
         XCTAssertNil(PresentationFrame(state: instrumental))
     }
+
+    func testFirstWordAppearsImmediatelyAtLineStart() throws {
+        let frame = try XCTUnwrap(PresentationFrame(state: .presentationFixture(position: 0.0)))
+        XCTAssertEqual(frame.words.map(\.text), ["one"])
+        XCTAssertEqual(frame.words[0].revealProgress, 0.0, accuracy: 0.001)
+    }
 }

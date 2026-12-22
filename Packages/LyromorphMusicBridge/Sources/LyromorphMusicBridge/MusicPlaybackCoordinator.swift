@@ -33,7 +33,7 @@ public actor MusicPlaybackCoordinator {
     private func scheduleRefresh() {
         refreshTask?.cancel()
         refreshTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(150))
+            try? await Task.sleep(for: .milliseconds(35))
             guard !Task.isCancelled else { return }
             await self?.engine.refresh()
         }

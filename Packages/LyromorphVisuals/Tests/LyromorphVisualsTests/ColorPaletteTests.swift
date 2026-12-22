@@ -168,6 +168,36 @@ final class ColorPaletteTests: XCTestCase {
         XCTAssertEqual(colors, [artworkPalette.primary, artworkPalette.secondary, artworkPalette.accent, artworkPalette.primary])
     }
 
+    func testPaletteInterpolatorReportsCompletion() {
+        let animation = PaletteInterpolator(from: .neutral, to: .fallback, startedAt: 10)
+        XCTAssertFalse(animation.isFinished(at: 10.5))
+        XCTAssertTrue(animation.isFinished(at: 11.2))
+        XCTAssertTrue(animation.isFinished(at: 10.0, allowsMotion: false))
+    }
+
+    @MainActor
+    func testArtworkBlurredBackdropAndFontCacheWork() throws {
+        let data = makeSolidOrSplitPNG {
+            NSColor.systemRed.setFill()
+            NSRect(x: 0, y: 0, width: 64, height: 64).fill()
+        }
+        let track = TrackMetadata(
+            persistentID: "cache-test-track",
+            title: "Test",
+            artist: "Artist",
+            album: "Album",
+            duration: 120,
+            artworkData: data
+        )
+        let first = try XCTUnwrap(ArtworkImageCache.blurredBackdrop(for: track))
+        let second = try XCTUnwrap(ArtworkImageCache.blurredBackdrop(for: track))
+        XCTAssertTrue(first === second)
+
+        let fontA = TypographyResolver.fittedFont(points: 28, weight: .semibold, choice: .didot)
+        let fontB = TypographyResolver.fittedFont(points: 28, weight: .semibold, choice: .didot)
+        XCTAssertEqual(fontA, fontB)
+    }
+
     private func makeSolidOrSplitPNG(_ draw: () -> Void) -> Data {
         let image = NSBitmapImageRep(
             bitmapDataPlanes: nil,

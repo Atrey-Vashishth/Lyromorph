@@ -50,7 +50,7 @@ public struct PresentationFrame: Equatable, Sendable {
                 start: word.start,
                 end: word.end
             )
-            guard revealProgress > 0 else { break }
+            guard revealProgress > 0 || (revealedCount == 0 && state.playback.position >= word.start) else { break }
             revealedCount += 1
         }
         self.words = WordLayoutEngine.visibleWords(count: revealedCount).map { index in

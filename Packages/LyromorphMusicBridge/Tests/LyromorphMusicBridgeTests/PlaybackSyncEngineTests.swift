@@ -294,6 +294,22 @@ final class PlaybackSyncEngineTests: XCTestCase {
         XCTAssertEqual(snapshot.track?.persistentID, "NEXT-TRACK")
         XCTAssertEqual(snapshot.position, 1.2, accuracy: 0.001)
     }
+
+    func testRefreshQueriesPositionAfterTrackMetadata() async {
+        let scripting = MockMusicScripting()
+        await scripting.setPosition(12.5)
+        let engine = PlaybackSyncEngine(scripting: scripting, clock: TestClock(now: 100))
+
+        await engine.refresh()
+        let order = await scripting.callOrder
+        let trackIdx = order.firstIndex(of: "currentTrack")
+        let posIdx = order.firstIndex(of: "playerPosition")
+        XCTAssertNotNil(trackIdx)
+        XCTAssertNotNil(posIdx)
+        if let trackIdx, let posIdx {
+            XCTAssertGreaterThan(posIdx, trackIdx, "playerPosition must be queried after currentTrack to avoid IPC anchor skew")
+        }
+    }
 }
 
 final class CatalogArtworkFetcherTests: XCTestCase {
@@ -616,6 +632,7 @@ actor MockMusicScripting: MusicScripting {
     var permission: PermissionStatus = .granted
     var positionCalls = 0
     var currentTrackCalls = 0
+    var callOrder: [String] = []
     var lastSeek: TimeInterval?
     var onPlayerPosition: (@Sendable () async -> Void)?
     var positionError: Error?
@@ -632,13 +649,18 @@ actor MockMusicScripting: MusicScripting {
     func setArtwork(_ data: Data?) { artwork = data }
     func setOnArtworkData(_ action: @escaping @Sendable () async -> Void) { onArtworkData = action }
     func playerPosition() async throws -> TimeInterval {
+        callOrder.append("playerPosition")
         positionCalls += 1
         await onPlayerPosition?()
         if let positionError { throw positionError }
         return position
     }
-    func playerState() async throws -> PlaybackState { state }
+    func playerState() async throws -> PlaybackState {
+        callOrder.append("playerState")
+        return state
+    }
     func currentTrack() async throws -> TrackMetadata? {
+        callOrder.append("currentTrack")
         currentTrackCalls += 1
         return track
     }
