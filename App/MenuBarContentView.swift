@@ -192,9 +192,27 @@ struct MenuBarContentView: View {
                 Button("Later (+50 ms)") { model.adjustLyricTimingOffset(by: CachedTrackData.timingOffsetStep) }
                 Button("Reset Offset") { model.resetLyricTimingOffset() }
                 Divider()
+                Button("Switch Lyrics Version…") { model.presentLyricsVersionPicker() }
                 Button("Import Lyrics (.lrc/.ttml)…") { presentLyricsImportPanel(for: model) }
+                Button("Export Lyric Card…") { model.presentLyricCardExporter() }
             }
 
+            Toggle("Floating Lyrics Overlay", isOn: Binding(
+                get: { model.settings.floatingLyrics.isEnabled },
+                set: { model.settings.floatingLyrics.isEnabled = $0 }
+            ))
+            Toggle("Click-Through Floating Lyrics", isOn: Binding(
+                get: { model.settings.floatingLyrics.clickThrough },
+                set: { model.settings.floatingLyrics.clickThrough = $0 }
+            ))
+            Toggle("Compact Mini-Player Pill", isOn: Binding(
+                get: { model.settings.miniPlayer.isEnabled },
+                set: { model.settings.miniPlayer.isEnabled = $0 }
+            ))
+            Toggle("Float Player on Top", isOn: Binding(
+                get: { model.settings.miniPlayer.floatPlayerWindowOnTop },
+                set: { model.settings.miniPlayer.floatPlayerWindowOnTop = $0 }
+            ))
             Toggle("Menu-Bar Lyric Ticker", isOn: Binding(
                 get: { model.settings.showMenuBarLyricTicker },
                 set: { model.settings.showMenuBarLyricTicker = $0 }
@@ -203,6 +221,27 @@ struct MenuBarContentView: View {
                 get: { model.settings.showRomanization },
                 set: { model.settings.showRomanization = $0 }
             ))
+            Toggle("Live Lyric Translation", isOn: Binding(
+                get: { model.settings.showLyricTranslation },
+                set: { model.settings.showLyricTranslation = $0 }
+            ))
+            Toggle("Smart Auto-Theme by Energy", isOn: Binding(
+                get: { model.settings.autoThemeByEnergy },
+                set: { model.settings.autoThemeByEnergy = $0 }
+            ))
+            Menu("Playback Source") {
+                ForEach(PlaybackSourcePreference.allCases, id: \.self) { source in
+                    Button {
+                        model.settings.playbackSource = source
+                    } label: {
+                        if model.settings.playbackSource == source {
+                            Label(source.displayName, systemImage: "checkmark")
+                        } else {
+                            Text(source.displayName)
+                        }
+                    }
+                }
+            }
             Toggle("Diagnostics HUD", isOn: Binding(
                 get: { model.settings.showDiagnosticsHUD },
                 set: { model.settings.showDiagnosticsHUD = $0 }
@@ -397,7 +436,7 @@ struct MenuBarContentView: View {
             Button("Previous Track", action: model.transportActions().previous)
             Button("Next Track", action: model.transportActions().next)
         } else {
-            Text("Play something in Apple Music")
+            Text("Play something in Apple Music or Spotify")
         }
     }
 

@@ -56,6 +56,93 @@ public struct LRCLIBProvider: LyricsProvider {
         return Self.parse(best, track: track)
     }
 
+    public func searchCandidates(for track: TrackMetadata) async throws -> [LyricsCandidate] {
+        let title = Self.cleanedTitle(track.title)
+        guard !title.isEmpty else { return [] }
+
+        var results = try await fetchSearchResults(artist: track.artist, title: title)
+        if results.isEmpty {
+            let primary = Self.primaryArtist(from: track.artist)
+            if !primary.isEmpty, primary.caseInsensitiveCompare(track.artist) != .orderedSame {
+                results = try await fetchSearchResults(artist: primary, title: title)
+            }
+        }
+        return Self.buildCandidates(from: results, track: track)
+    }
+
+    private func fetchSearchResults(artist: String, title: String) async throws -> [LRCLIBRecord] {
+        guard var components = URLComponents(url: baseURL.appending(path: "/api/search"), resolvingAgainstBaseURL: false) else {
+            return []
+        }
+        components.queryItems = [
+            URLQueryItem(name: "artist_name", value: artist),
+            URLQueryItem(name: "track_name", value: title)
+        ]
+        guard let searchURL = components.url else { return [] }
+        let (searchData, searchResponse) = try await session.data(from: searchURL)
+        guard let http = searchResponse as? HTTPURLResponse, http.statusCode == 200,
+              let results = try? JSONDecoder().decode([LRCLIBRecord].self, from: searchData) else {
+            return []
+        }
+        return results
+    }
+
+    internal static func buildCandidates(from results: [LRCLIBRecord], track: TrackMetadata) -> [LyricsCandidate] {
+        var seenIDs = Set<String>()
+        var seenBodies = Set<String>()
+        var candidates: [LyricsCandidate] = []
+
+        for (index, record) in results.enumerated() {
+            let bodyKey = (record.syncedLyrics ?? record.plainLyrics ?? (record.instrumental == true ? "__instrumental__" : ""))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if bodyKey.isEmpty && record.instrumental != true { continue }
+            let id = record.id.map { "lrclib-\($0)" } ?? "lrclib-idx-\(index)"
+            guard seenIDs.insert(id).inserted, seenBodies.insert(bodyKey).inserted else { continue }
+            let parsed = parse(record, track: track)
+            candidates.append(LyricsCandidate(
+                id: id,
+                title: record.trackName ?? track.title,
+                artist: record.artistName ?? track.artist,
+                album: record.albumName ?? track.album,
+                duration: record.duration,
+                quality: parsed.quality,
+                providerID: "lrclib",
+                lyrics: parsed
+            ))
+        }
+
+        return candidates.sorted { lhs, rhs in
+            let lRank = qualityRank(lhs.quality)
+            let rRank = qualityRank(rhs.quality)
+            if lRank != rRank { return lRank < rRank }
+            return abs(lhs.duration - track.duration) < abs(rhs.duration - track.duration)
+        }
+    }
+
+    private static func qualityRank(_ quality: SyncQuality) -> Int {
+        switch quality {
+        case .wordSynced: 0
+        case .lineInterpolated: 1
+        case .unsynced: 2
+        case .instrumental: 3
+        }
+    }
+
+    internal static func primaryArtist(from artist: String) -> String {
+        let trimmed = artist.trimmingCharacters(in: .whitespacesAndNewlines)
+        let separators = [",", "&", "·", " feat. ", " ft. "]
+        var earliest = trimmed.endIndex
+        let lower = trimmed.lowercased()
+        for sep in separators {
+            if let range = lower.range(of: sep) {
+                let offset = lower.distance(from: lower.startIndex, to: range.lowerBound)
+                let idx = trimmed.index(trimmed.startIndex, offsetBy: offset)
+                if idx < earliest { earliest = idx }
+            }
+        }
+        return String(trimmed[..<earliest]).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     internal static func selectBestSearchResult(
         from results: [LRCLIBRecord],
         duration: TimeInterval
@@ -104,6 +191,10 @@ public struct LRCLIBProvider: LyricsProvider {
 }
 
 internal struct LRCLIBRecord: Decodable {
+    var id: Int?
+    var trackName: String?
+    var artistName: String?
+    var albumName: String?
     var duration: TimeInterval
     var instrumental: Bool?
     var plainLyrics: String?

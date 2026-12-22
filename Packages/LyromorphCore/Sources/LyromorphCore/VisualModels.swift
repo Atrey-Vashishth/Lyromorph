@@ -201,6 +201,8 @@ public struct VisualizerFrameState: Sendable {
     public var backgroundMode: BackgroundMode
     public var safeArea: DisplaySafeArea
     public var showRomanization: Bool
+    public var showTranslation: Bool
+    public var translatedLines: [Int: String]
     public var showDiagnosticsHUD: Bool
     public var diagnostics: DiagnosticsSnapshot?
     public var targetFPS: Int
@@ -224,6 +226,8 @@ public struct VisualizerFrameState: Sendable {
         backgroundMode: BackgroundMode = .ambientMesh,
         safeArea: DisplaySafeArea = .zero,
         showRomanization: Bool = false,
+        showTranslation: Bool = false,
+        translatedLines: [Int: String] = [:],
         showDiagnosticsHUD: Bool = false,
         diagnostics: DiagnosticsSnapshot? = nil,
         targetFPS: Int = 60
@@ -242,6 +246,8 @@ public struct VisualizerFrameState: Sendable {
         self.backgroundMode = backgroundMode
         self.safeArea = safeArea
         self.showRomanization = showRomanization
+        self.showTranslation = showTranslation
+        self.translatedLines = translatedLines
         self.showDiagnosticsHUD = showDiagnosticsHUD
         self.diagnostics = diagnostics
         self.targetFPS = min(120, max(0, targetFPS))

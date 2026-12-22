@@ -160,6 +160,15 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var batterySaverFramePacing: Bool
     public var audioGain: AudioGainSettings
     public var customSceneProfiles: [SceneProfile]
+    public var floatingLyrics: FloatingLyricsConfig
+    public var miniPlayer: MiniPlayerConfig
+    public var showLyricTranslation: Bool
+    public var translationTargetLanguage: String
+    public var autoThemeByEnergy: Bool
+    public var pinnedThemesByTrackID: [String: VisualizerThemeKind]
+    public var playbackSource: PlaybackSourcePreference
+    public var launchAtLogin: Bool
+    public var autoHideWhenPausedSeconds: TimeInterval
 
     public init(
         edgeGlow: EdgeGlowConfig = EdgeGlowConfig(),
@@ -190,7 +199,16 @@ public struct AppSettings: Codable, Hashable, Sendable {
         showDiagnosticsHUD: Bool = false,
         batterySaverFramePacing: Bool = true,
         audioGain: AudioGainSettings = AudioGainSettings(),
-        customSceneProfiles: [SceneProfile] = []
+        customSceneProfiles: [SceneProfile] = [],
+        floatingLyrics: FloatingLyricsConfig = FloatingLyricsConfig(),
+        miniPlayer: MiniPlayerConfig = MiniPlayerConfig(),
+        showLyricTranslation: Bool = false,
+        translationTargetLanguage: String = "en",
+        autoThemeByEnergy: Bool = false,
+        pinnedThemesByTrackID: [String: VisualizerThemeKind] = [:],
+        playbackSource: PlaybackSourcePreference = .auto,
+        launchAtLogin: Bool = false,
+        autoHideWhenPausedSeconds: TimeInterval = 0
     ) {
         self.edgeGlow = edgeGlow
         self.selectedTheme = selectedTheme
@@ -221,6 +239,18 @@ public struct AppSettings: Codable, Hashable, Sendable {
         self.batterySaverFramePacing = batterySaverFramePacing
         self.audioGain = audioGain
         self.customSceneProfiles = customSceneProfiles
+        self.floatingLyrics = floatingLyrics
+        self.miniPlayer = miniPlayer
+        self.showLyricTranslation = showLyricTranslation
+        let trimmedLang = translationTargetLanguage.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.translationTargetLanguage = trimmedLang.isEmpty ? "en" : trimmedLang
+        self.autoThemeByEnergy = autoThemeByEnergy
+        self.pinnedThemesByTrackID = pinnedThemesByTrackID
+        self.playbackSource = playbackSource
+        self.launchAtLogin = launchAtLogin
+        self.autoHideWhenPausedSeconds = autoHideWhenPausedSeconds.isFinite
+            ? min(600, max(0, autoHideWhenPausedSeconds))
+            : 0
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -232,6 +262,9 @@ public struct AppSettings: Codable, Hashable, Sendable {
         case nonLockscreenVisibility, contextualLocationCardsEnabled, displayConfiguration
         case showRomanization, showMenuBarLyricTicker, showDiagnosticsHUD
         case batterySaverFramePacing, audioGain, customSceneProfiles
+        case floatingLyrics, miniPlayer, showLyricTranslation, translationTargetLanguage
+        case autoThemeByEnergy, pinnedThemesByTrackID, playbackSource, launchAtLogin
+        case autoHideWhenPausedSeconds
     }
 
     public init(from decoder: Decoder) throws {
@@ -274,7 +307,32 @@ public struct AppSettings: Codable, Hashable, Sendable {
             showDiagnosticsHUD: container.decodeIfPresent(Bool.self, forKey: .showDiagnosticsHUD) ?? false,
             batterySaverFramePacing: container.decodeIfPresent(Bool.self, forKey: .batterySaverFramePacing) ?? true,
             audioGain: container.decodeIfPresent(AudioGainSettings.self, forKey: .audioGain) ?? AudioGainSettings(),
-            customSceneProfiles: container.decodeIfPresent([SceneProfile].self, forKey: .customSceneProfiles) ?? []
+            customSceneProfiles: container.decodeIfPresent([SceneProfile].self, forKey: .customSceneProfiles) ?? [],
+            floatingLyrics: container.decodeIfPresent(FloatingLyricsConfig.self, forKey: .floatingLyrics) ?? FloatingLyricsConfig(),
+            miniPlayer: container.decodeIfPresent(MiniPlayerConfig.self, forKey: .miniPlayer) ?? MiniPlayerConfig(),
+            showLyricTranslation: container.decodeIfPresent(Bool.self, forKey: .showLyricTranslation) ?? false,
+            translationTargetLanguage: container.decodeIfPresent(String.self, forKey: .translationTargetLanguage) ?? "en",
+            autoThemeByEnergy: container.decodeIfPresent(Bool.self, forKey: .autoThemeByEnergy) ?? false,
+            pinnedThemesByTrackID: Self.decodePinnedThemes(from: container),
+            playbackSource: (container.decodeIfPresent(String.self, forKey: .playbackSource))
+                .flatMap(PlaybackSourcePreference.init(rawValue:)) ?? .auto,
+            launchAtLogin: container.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? false,
+            autoHideWhenPausedSeconds: container.decodeIfPresent(TimeInterval.self, forKey: .autoHideWhenPausedSeconds) ?? 0
         )
+    }
+
+    private static func decodePinnedThemes(
+        from container: KeyedDecodingContainer<CodingKeys>
+    ) -> [String: VisualizerThemeKind] {
+        guard let rawMap = try? container.decodeIfPresent([String: String].self, forKey: .pinnedThemesByTrackID) else {
+            return [:]
+        }
+        var result: [String: VisualizerThemeKind] = [:]
+        for (trackID, rawTheme) in rawMap {
+            if let theme = VisualizerThemeKind(rawValue: rawTheme) {
+                result[trackID] = theme
+            }
+        }
+        return result
     }
 }

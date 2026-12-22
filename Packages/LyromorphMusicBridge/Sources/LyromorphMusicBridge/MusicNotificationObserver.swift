@@ -16,6 +16,7 @@ public struct MusicPlayerEvent: Sendable {
 
 public final class MusicNotificationObserver: @unchecked Sendable {
     public static let playerInfoNotification = Notification.Name("com.apple.Music.playerInfo")
+    public static let spotifyPlayerInfoNotification = Notification.Name("com.spotify.client.PlaybackStateChanged")
 
     public let events: AsyncStream<MusicPlayerEvent>
     private let continuation: AsyncStream<MusicPlayerEvent>.Continuation
@@ -35,13 +36,22 @@ public final class MusicNotificationObserver: @unchecked Sendable {
             continuation.yield(event)
         })
 
+        tokens.append(center.addObserver(
+            forName: Self.spotifyPlayerInfoNotification,
+            object: nil,
+            queue: nil
+        ) { [continuation] notification in
+            guard let event = Self.parseSpotify(userInfo: notification.userInfo ?? [:]) else { return }
+            continuation.yield(event)
+        })
+
         tokens.append(NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didTerminateApplicationNotification,
             object: nil,
             queue: nil
         ) { [continuation] notification in
             guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-                  app.bundleIdentifier == "com.apple.Music" else { return }
+                  app.bundleIdentifier == "com.apple.Music" || app.bundleIdentifier == "com.spotify.client" else { return }
             continuation.yield(MusicPlayerEvent(track: nil, state: .stopped, position: 0))
         })
     }
@@ -84,6 +94,32 @@ public final class MusicNotificationObserver: @unchecked Sendable {
             track: track,
             state: state,
             position: numberValue(userInfo["Player Position"])
+        )
+    }
+
+    public static func parseSpotify(userInfo: [AnyHashable: Any]) -> MusicPlayerEvent? {
+        guard let stateString = stringValue(userInfo["Player State"]),
+              let state = playbackState(from: stateString) else { return nil }
+        if state == .stopped {
+            return MusicPlayerEvent(track: nil, state: .stopped, position: 0)
+        }
+        guard let title = stringValue(userInfo["Name"]), !title.isEmpty else { return nil }
+        let artist = stringValue(userInfo["Artist"]) ?? "Unknown Artist"
+        let album = stringValue(userInfo["Album"]) ?? "Unknown Album"
+        let trackID = stringValue(userInfo["Track ID"]) ?? "\(title)|\(artist)|\(album)"
+        let rawDuration = numberValue(userInfo["Duration"]) ?? 0
+        let duration = SpotifyScriptingClient.normalizeDurationSeconds(rawDuration)
+        let track = TrackMetadata(
+            persistentID: trackID,
+            title: title,
+            artist: artist,
+            album: album,
+            duration: duration
+        )
+        return MusicPlayerEvent(
+            track: track,
+            state: state,
+            position: numberValue(userInfo["Playback Position"])
         )
     }
 

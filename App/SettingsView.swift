@@ -80,11 +80,107 @@ struct SettingsView: View {
             ))
             Button("Run Permission Setup") { model.presentOnboarding() }
 
+            Section("Playback & System") {
+                Picker("Playback source", selection: Binding(
+                    get: { model.settings.playbackSource },
+                    set: { model.settings.playbackSource = $0 }
+                )) {
+                    ForEach(PlaybackSourcePreference.allCases, id: \.self) { source in
+                        Text(source.displayName).tag(source)
+                    }
+                }
+                Toggle("Launch at login", isOn: Binding(
+                    get: { model.settings.launchAtLogin },
+                    set: { model.settings.launchAtLogin = $0 }
+                ))
+                if let error = model.launchAtLoginError {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+                Picker("Auto-hide when paused", selection: Binding(
+                    get: { model.settings.autoHideWhenPausedSeconds },
+                    set: { model.settings.autoHideWhenPausedSeconds = $0 }
+                )) {
+                    Text("Off").tag(TimeInterval(0))
+                    Text("15 seconds").tag(TimeInterval(15))
+                    Text("30 seconds").tag(TimeInterval(30))
+                    Text("60 seconds").tag(TimeInterval(60))
+                    Text("2 minutes").tag(TimeInterval(120))
+                }
+            }
+
+            Section("Floating Lyrics & Mini-Player") {
+                Toggle("Enable floating desktop lyrics", isOn: Binding(
+                    get: { model.settings.floatingLyrics.isEnabled },
+                    set: { model.settings.floatingLyrics.isEnabled = $0 }
+                ))
+                Toggle("Click-through floating lyrics", isOn: Binding(
+                    get: { model.settings.floatingLyrics.clickThrough },
+                    set: { model.settings.floatingLyrics.clickThrough = $0 }
+                ))
+                Picker("Floating position", selection: Binding(
+                    get: { model.settings.floatingLyrics.position },
+                    set: { model.settings.floatingLyrics.position = $0 }
+                )) {
+                    ForEach(FloatingLyricsPosition.allCases, id: \.self) { pos in
+                        Text(pos.displayName).tag(pos)
+                    }
+                }
+                Slider(
+                    value: Binding(
+                        get: { model.settings.floatingLyrics.opacity },
+                        set: { model.settings.floatingLyrics.opacity = $0 }
+                    ),
+                    in: 0.4...1.0,
+                    step: 0.05
+                ) {
+                    Text("HUD opacity")
+                    Text("\(Int((model.settings.floatingLyrics.opacity * 100).rounded()))%")
+                        .font(.system(size: 12, design: .monospaced))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+                Toggle("Show compact mini-player pill", isOn: Binding(
+                    get: { model.settings.miniPlayer.isEnabled },
+                    set: { model.settings.miniPlayer.isEnabled = $0 }
+                ))
+                Toggle("Pin mini-player beside notch", isOn: Binding(
+                    get: { model.settings.miniPlayer.pinBesideNotch },
+                    set: { model.settings.miniPlayer.pinBesideNotch = $0 }
+                ))
+                Toggle("Keep player window on top", isOn: Binding(
+                    get: { model.settings.miniPlayer.floatPlayerWindowOnTop },
+                    set: { model.settings.miniPlayer.floatPlayerWindowOnTop = $0 }
+                ))
+            }
+
             Section("Lyrics & Display") {
                 Toggle("Show romanized lyric subtitles", isOn: Binding(
                     get: { model.settings.showRomanization },
                     set: { model.settings.showRomanization = $0 }
                 ))
+                Toggle("Live on-device lyric translation", isOn: Binding(
+                    get: { model.settings.showLyricTranslation },
+                    set: { model.settings.showLyricTranslation = $0 }
+                ))
+                Picker("Translation language", selection: Binding(
+                    get: { model.settings.translationTargetLanguage },
+                    set: { model.settings.translationTargetLanguage = $0 }
+                )) {
+                    Text("English").tag("en")
+                    Text("Spanish").tag("es")
+                    Text("French").tag("fr")
+                    Text("German").tag("de")
+                    Text("Japanese").tag("ja")
+                    Text("Korean").tag("ko")
+                    Text("Hindi").tag("hi")
+                }
+                if !model.translationStatus.isEmpty {
+                    Text(model.translationStatus)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 Toggle("Show active lyric in menu bar", isOn: Binding(
                     get: { model.settings.showMenuBarLyricTicker },
                     set: { model.settings.showMenuBarLyricTicker = $0 }
@@ -100,6 +196,19 @@ struct SettingsView: View {
                 Text("Drops Metal shader updates to 30 FPS on battery or Low Power Mode to save energy; keeps 60 FPS on AC power.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                Toggle("Smart auto-theme by track energy", isOn: Binding(
+                    get: { model.settings.autoThemeByEnergy },
+                    set: { model.settings.autoThemeByEnergy = $0 }
+                ))
+                HStack {
+                    Text("Pinned track themes: \(model.settings.pinnedThemesByTrackID.count)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Clear Pins") { model.clearPinnedTrackThemes() }
+                        .controlSize(.small)
+                        .disabled(model.settings.pinnedThemesByTrackID.isEmpty)
+                }
             }
 
             Section("Audio Reactivity") {

@@ -22,6 +22,7 @@ final class ControlWindowController: NSObject, NSWindowDelegate {
             return
         }
         if let window {
+            window.level = model.settings.miniPlayer.floatPlayerWindowOnTop ? .floating : .normal
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
             return
@@ -39,6 +40,7 @@ final class ControlWindowController: NSObject, NSWindowDelegate {
         window.isMovableByWindowBackground = true
         window.backgroundColor = NSColor(calibratedRed: 0.04, green: 0.04, blue: 0.042, alpha: 1)
         window.appearance = NSAppearance(named: .darkAqua)
+        window.level = model.settings.miniPlayer.floatPlayerWindowOnTop ? .floating : .normal
         window.contentMinSize = NSSize(width: 360, height: 520)
         window.contentViewController = NSHostingController(rootView: ControlWindowRootView(model: model))
         window.delegate = self
@@ -47,6 +49,10 @@ final class ControlWindowController: NSObject, NSWindowDelegate {
         window.center()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func setFloatOnTop(_ enabled: Bool) {
+        window?.level = enabled ? .floating : .normal
     }
 
     func windowWillClose(_ notification: Notification) {
