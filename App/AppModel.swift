@@ -13,6 +13,7 @@ import LyromorphVisuals
 @Observable
 final class AppModel {
     @ObservationIgnored let musicCoordinator: MusicPlaybackCoordinator
+    @ObservationIgnored private let artworkLookup: (any ArtworkLookup)?
     @ObservationIgnored let audioEngine: AudioAnalysisEngine
     @ObservationIgnored let displaySleep: DisplaySleepController
     @ObservationIgnored let updateChecker: UpdateChecker
@@ -116,6 +117,7 @@ final class AppModel {
         defaults: UserDefaults = .standard,
         legacyDefaults: UserDefaults? = UserDefaults(suiteName: "com.lumina.music"),
         musicCoordinator: MusicPlaybackCoordinator? = nil,
+        artworkLookup: (any ArtworkLookup)? = nil,
         cacheDirectory: URL? = nil,
         legacyCacheDirectory: URL? = nil,
         displaySleep: DisplaySleepController? = nil,
@@ -124,6 +126,20 @@ final class AppModel {
     ) {
         self.defaults = defaults
         self.musicCoordinator = musicCoordinator ?? MusicPlaybackCoordinator()
+        if let artworkLookup {
+            self.artworkLookup = artworkLookup
+        } else if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
+            self.artworkLookup = nil
+        } else {
+            let artworkCacheDirectory: URL?
+            if let cacheDirectory {
+                artworkCacheDirectory = cacheDirectory.appending(path: "Artwork", directoryHint: .isDirectory)
+            } else {
+                let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+                artworkCacheDirectory = appSupport?.appending(path: "Lyromorph/ArtworkCache", directoryHint: .isDirectory)
+            }
+            self.artworkLookup = CatalogArtworkFetcher(cacheDirectory: artworkCacheDirectory)
+        }
         self.audioEngine = AudioAnalysisEngine()
         self.displaySleep = displaySleep ?? DisplaySleepController()
         self.updateChecker = updateChecker
@@ -756,6 +772,7 @@ final class AppModel {
 
     func clearTrackCache() async {
         try? await cache.clear()
+        await artworkLookup?.clearCache()
         frameState.lyrics = nil
         frameState.enrichment = nil
         if let track = playback.track { await pipeline.start(for: track) }
@@ -858,13 +875,21 @@ final class AppModel {
             extractPalette(from: track)
         } else {
             paletteAnimation = PaletteInterpolator(from: frameState.resolvedArtworkPalette, to: .neutral, startedAt: CACurrentMediaTime())
-            scheduleArtworkRetry(for: track.persistentID)
+            scheduleArtworkRetry(for: track)
         }
     }
 
-    private func scheduleArtworkRetry(for trackID: String) {
+    private func scheduleArtworkRetry(for track: TrackMetadata) {
+        let trackID = track.persistentID
         artworkRetryTask?.cancel()
         artworkRetryTask = Task { [weak self] in
+            if let self, let lookup = self.artworkLookup {
+                if let data = await lookup.fetchArtwork(for: track) {
+                    guard !Task.isCancelled, self.currentTrackID == trackID, self.currentArtworkData == nil else { return }
+                    await self.musicCoordinator.engine.setArtwork(data, forTrackID: trackID)
+                    return
+                }
+            }
             let delays: [Duration] = [.milliseconds(600), .milliseconds(1_500), .seconds(3)]
             for delay in delays {
                 try? await Task.sleep(for: delay)

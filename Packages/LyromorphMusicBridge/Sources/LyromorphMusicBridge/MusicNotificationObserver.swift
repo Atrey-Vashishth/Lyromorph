@@ -65,9 +65,12 @@ public final class MusicNotificationObserver: @unchecked Sendable {
         guard let title = stringValue(userInfo["Name"]), !title.isEmpty else { return nil }
         let artist = stringValue(userInfo["Artist"]) ?? "Unknown Artist"
         let album = stringValue(userInfo["Album"]) ?? "Unknown Album"
-        guard let persistentID = stringValue(userInfo["PersistentID"])
+        let persistentID = stringValue(userInfo["PersistentID"])
             ?? stringValue(userInfo["Persistent ID"])
-            ?? stringValue(userInfo["Track Persistent ID"]) else { return nil }
+            ?? stringValue(userInfo["Track Persistent ID"])
+            ?? stringValue(userInfo["Store URL"])
+            ?? stringValue(userInfo["Track ID"])
+            ?? "\(title)|\(artist)|\(album)"
 
         let milliseconds = numberValue(userInfo["Total Time"]) ?? 0
         let track = TrackMetadata(

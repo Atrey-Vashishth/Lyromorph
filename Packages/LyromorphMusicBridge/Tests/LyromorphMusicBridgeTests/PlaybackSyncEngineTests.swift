@@ -247,6 +247,276 @@ final class PlaybackSyncEngineTests: XCTestCase {
         XCTAssertEqual(afterSwitch.track?.persistentID, "NEWER-ART")
         XCTAssertNil(afterSwitch.track?.artworkData)
     }
+
+    func testSetArtworkUpdatesCurrentTrackAndIgnoresStaleTrackID() async {
+        let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: 4,
+            pixelsHigh: 4,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        )!
+        let pngData = rep.representation(using: .png, properties: [:])!
+        let engine = PlaybackSyncEngine(scripting: MockMusicScripting(), clock: TestClock(now: 10))
+        await engine.reanchor(track: .bridgeFixture, state: .playing, position: 2, at: 10)
+
+        await engine.setArtwork(pngData, forTrackID: "STALE-ID")
+        let unchanged = await engine.currentSnapshot()
+        XCTAssertNil(unchanged.track?.artworkData)
+
+        await engine.setArtwork(pngData, forTrackID: TrackMetadata.bridgeFixture.persistentID)
+        let updated = await engine.currentSnapshot()
+        XCTAssertEqual(updated.track?.artworkData, pngData)
+    }
+
+    func testDriftCheckRefreshesOnSilentTrackWrap() async {
+        let scripting = MockMusicScripting()
+        await scripting.setPosition(1.2)
+        let newTrack = TrackMetadata(
+            persistentID: "NEXT-TRACK",
+            title: "Next",
+            artist: "Artist",
+            album: "Album",
+            duration: 180
+        )
+        await scripting.setTrack(newTrack)
+        let clock = TestClock(now: 100)
+        let engine = PlaybackSyncEngine(scripting: scripting, clock: clock)
+        await engine.reanchor(track: .bridgeFixture, state: .playing, position: 120, at: 100)
+
+        await engine.performDriftCheck()
+        let snapshot = await engine.currentSnapshot()
+        XCTAssertEqual(snapshot.track?.persistentID, "NEXT-TRACK")
+        XCTAssertEqual(snapshot.position, 1.2, accuracy: 0.001)
+    }
+}
+
+final class CatalogArtworkFetcherTests: XCTestCase {
+    func testSelectBestResultPrefersExactAlbumAndNonInstrumental() {
+        let pyariTrack = TrackMetadata(
+            persistentID: "P1",
+            title: "Pyari Amaanat",
+            artist: "Arpit Bala, A.O.D. & Angad Virk",
+            album: "Pyari Amaanat - Single",
+            duration: 188
+        )
+        let results: [CatalogTrackResult] = [
+            CatalogTrackResult(
+                trackName: "Pyari Amaanat",
+                artistName: "Arpit Bala, A.O.D. & Angad Virk",
+                collectionName: "Keychain Laalu",
+                trackTimeMillis: 188_500,
+                artworkUrl100: "https://is1-ssl.mzstatic.com/image/thumb/album/100x100bb.jpg"
+            ),
+            CatalogTrackResult(
+                trackName: "Pyari Amaanat",
+                artistName: "Arpit Bala, A.O.D. & Angad Virk",
+                collectionName: "Pyari Amaanat - Single",
+                trackTimeMillis: 188_571,
+                artworkUrl100: "https://is1-ssl.mzstatic.com/image/thumb/single/100x100bb.jpg"
+            )
+        ]
+        let chosen = CatalogArtworkFetcher.selectBestResult(from: results, for: pyariTrack)
+        XCTAssertEqual(chosen?.collectionName, "Pyari Amaanat - Single")
+
+        let champakaliTrack = TrackMetadata(
+            persistentID: "C1",
+            title: "Champakali",
+            artist: "Arpit Bala, Natiq, toorjo dey & Angad Virk",
+            album: "Keychain Laalu",
+            duration: 135.3
+        )
+        let champakaliResults: [CatalogTrackResult] = [
+            CatalogTrackResult(
+                trackName: "Champakali (Instrumental Version)",
+                artistName: "Arpit Bala, Natiq, toorjo dey & Angad Virk",
+                collectionName: "Keychain Laalu",
+                trackTimeMillis: 135_273,
+                artworkUrl100: "https://is1-ssl.mzstatic.com/image/thumb/inst/100x100bb.jpg"
+            ),
+            CatalogTrackResult(
+                trackName: "Champakali",
+                artistName: "Arpit Bala, Natiq, toorjo dey & Angad Virk",
+                collectionName: "Keychain Laalu",
+                trackTimeMillis: 135_273,
+                artworkUrl100: "https://is1-ssl.mzstatic.com/image/thumb/main/100x100bb.jpg"
+            )
+        ]
+        let chosenChampakali = CatalogArtworkFetcher.selectBestResult(from: champakaliResults, for: champakaliTrack)
+        XCTAssertEqual(chosenChampakali?.trackName, "Champakali")
+
+        let unrelated: [CatalogTrackResult] = [
+            CatalogTrackResult(
+                trackName: "Something Completely Different",
+                artistName: "Other Artist",
+                collectionName: "Other Album",
+                trackTimeMillis: 240_000,
+                artworkUrl100: "https://is1-ssl.mzstatic.com/image/thumb/other/100x100bb.jpg"
+            )
+        ]
+        XCTAssertNil(CatalogArtworkFetcher.selectBestResult(from: unrelated, for: champakaliTrack))
+    }
+
+    func testHighResolutionArtworkURLUpgradesDimensionsAndRejectsHTTP() {
+        let upgraded = CatalogArtworkFetcher.highResolutionArtworkURL(
+            from: "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/6e/3e/5b/file.jpg/100x100bb.jpg"
+        )
+        XCTAssertEqual(
+            upgraded?.absoluteString,
+            "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/6e/3e/5b/file.jpg/600x600bb.jpg"
+        )
+        XCTAssertNil(
+            CatalogArtworkFetcher.highResolutionArtworkURL(
+                from: "http://is1-ssl.mzstatic.com/image/thumb/Music221/100x100bb.jpg"
+            )
+        )
+    }
+
+    func testFetchArtworkUpgradesURLCachesByAlbumAndHandlesErrors() async throws {
+        let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: 8,
+            pixelsHigh: 8,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        )!
+        let pngData = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+        let searchJSON = """
+        {
+          "results": [
+            {
+              "trackName": "Champakali",
+              "artistName": "Arpit Bala, Natiq, toorjo dey & Angad Virk",
+              "collectionName": "Keychain Laalu",
+              "trackTimeMillis": 135273,
+              "artworkUrl100": "https://art.example/album/100x100bb.jpg"
+            }
+          ]
+        }
+        """.data(using: .utf8)!
+
+        let requestedURLs = RequestRecorder()
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockCatalogURLProtocol.self]
+        MockCatalogURLProtocol.handler = { request in
+            requestedURLs.record(request.url?.absoluteString ?? "")
+            let urlString = request.url?.absoluteString ?? ""
+            if urlString.contains("/search") {
+                return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, searchJSON)
+            }
+            if urlString.contains("/600x600bb.jpg") {
+                return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, pngData)
+            }
+            return (HTTPURLResponse(url: request.url!, statusCode: 404, httpVersion: nil, headerFields: nil)!, Data())
+        }
+        defer { MockCatalogURLProtocol.handler = nil }
+
+        let tempDir = FileManager.default.temporaryDirectory.appending(path: "LyromorphArtworkTest-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let fetcher = CatalogArtworkFetcher(
+            session: URLSession(configuration: config),
+            searchBaseURL: URL(string: "https://catalog.example/search")!,
+            cacheDirectory: tempDir
+        )
+        let firstTrack = TrackMetadata(
+            persistentID: "TRACK-A",
+            title: "Champakali",
+            artist: "Arpit Bala, Natiq, toorjo dey & Angad Virk",
+            album: "Keychain Laalu",
+            duration: 135.3
+        )
+        let firstResult = await fetcher.fetchArtwork(for: firstTrack)
+        XCTAssertEqual(firstResult, pngData)
+        let firstURLs = requestedURLs.urls
+        XCTAssertTrue(firstURLs.contains { $0.contains("/600x600bb.jpg") })
+        let countAfterFirst = firstURLs.count
+
+        // Same album, different persistentID -> instant cache hit with 0 extra network requests
+        let secondTrack = TrackMetadata(
+            persistentID: "TRACK-B",
+            title: "Another Song",
+            artist: "Arpit Bala",
+            album: "Keychain Laalu",
+            duration: 150
+        )
+        let secondResult = await fetcher.fetchArtwork(for: secondTrack)
+        XCTAssertEqual(secondResult, pngData)
+        XCTAssertEqual(requestedURLs.urls.count, countAfterFirst)
+
+        // Fresh fetcher pointing at same disk cache -> 0 extra network requests
+        let diskFetcher = CatalogArtworkFetcher(
+            session: URLSession(configuration: config),
+            searchBaseURL: URL(string: "https://catalog.example/search")!,
+            cacheDirectory: tempDir
+        )
+        let diskResult = await diskFetcher.fetchArtwork(for: firstTrack)
+        XCTAssertEqual(diskResult, pngData)
+        XCTAssertEqual(requestedURLs.urls.count, countAfterFirst)
+
+        // Offline / error path returns nil cleanly
+        MockCatalogURLProtocol.handler = { request in
+            throw URLError(.notConnectedToInternet)
+        }
+        let missingTrack = TrackMetadata(
+            persistentID: "TRACK-OFFLINE",
+            title: "Offline Song",
+            artist: "Offline Artist",
+            album: "Offline Album",
+            duration: 180
+        )
+        let offlineResult = await fetcher.fetchArtwork(for: missingTrack)
+        XCTAssertNil(offlineResult)
+    }
+}
+
+private final class RequestRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: [String] = []
+    func record(_ url: String) {
+        lock.lock()
+        storage.append(url)
+        lock.unlock()
+    }
+    var urls: [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return storage
+    }
+}
+
+private final class MockCatalogURLProtocol: URLProtocol, @unchecked Sendable {
+    nonisolated(unsafe) static var handler: ((URLRequest) throws -> (HTTPURLResponse, Data))?
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let handler = Self.handler else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        do {
+            let (response, data) = try handler(request)
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+
+    override func stopLoading() {}
 }
 
 final class PlaybackNotificationTests: XCTestCase {
@@ -275,6 +545,20 @@ final class PlaybackNotificationTests: XCTestCase {
 
     func testMalformedPlayingNotificationIsIgnored() {
         XCTAssertNil(MusicNotificationObserver.parse(userInfo: ["Player State": "Playing", "Artist": "Nobody"]))
+    }
+
+    func testStreamingNotificationWithoutPersistentIDStillParses() {
+        let event = MusicNotificationObserver.parse(userInfo: [
+            "Player State": "Playing",
+            "Name": "Champakali",
+            "Artist": "Arpit Bala",
+            "Album": "Keychain Laalu",
+            "Store URL": "itmss://music.apple.com/track/12345",
+            "Total Time": 135_273
+        ])
+        XCTAssertEqual(event?.state, .playing)
+        XCTAssertEqual(event?.track?.title, "Champakali")
+        XCTAssertEqual(event?.track?.persistentID, "itmss://music.apple.com/track/12345")
     }
 
     func testCoordinatorUsesScriptedTrackInsteadOfForgedMetadata() async throws {
@@ -340,6 +624,7 @@ actor MockMusicScripting: MusicScripting {
     var onArtworkData: (@Sendable () async -> Void)?
 
     func setPosition(_ value: TimeInterval) { position = value }
+    func setTrack(_ value: TrackMetadata?) { track = value }
     func setOnPlayerPosition(_ action: @escaping @Sendable () async -> Void) { onPlayerPosition = action }
     func setPositionError(_ error: Error?) { positionError = error }
     func setTransportError(_ error: Error?) { transportError = error }

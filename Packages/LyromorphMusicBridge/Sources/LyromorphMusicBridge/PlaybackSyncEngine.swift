@@ -110,7 +110,12 @@ public actor PlaybackSyncEngine: PlaybackSource {
             let receivedAt = clock.now()
             guard revision == startRevision else { return }
             let measuredAt = (requestedAt + receivedAt) * 0.5
-            let drift = measuredPosition - interpolatedPosition(at: measuredAt)
+            let expectedPosition = interpolatedPosition(at: measuredAt)
+            if measuredPosition + 2.0 < expectedPosition && measuredPosition < 5.0 {
+                await refresh()
+                return
+            }
+            let drift = measuredPosition - expectedPosition
             if abs(drift) > Self.driftSnapThreshold {
                 let correctedPosition = measuredPosition + max(0, receivedAt - measuredAt)
                 reanchor(track: track, state: state, position: correctedPosition, at: receivedAt)
@@ -152,6 +157,16 @@ public actor PlaybackSyncEngine: PlaybackSource {
         let targetID = current.persistentID
         guard let data = try? await scripting.artworkData(), !data.isEmpty else { return }
         guard var latest = track, latest.persistentID == targetID, latest.artworkData == nil else { return }
+        latest.artworkData = data
+        track = latest
+        continuation.yield(snapshot(at: clock.now()))
+    }
+
+    public func setArtwork(_ data: Data, forTrackID trackID: String) {
+        guard !data.isEmpty,
+              var latest = track,
+              latest.persistentID == trackID,
+              latest.artworkData == nil else { return }
         latest.artworkData = data
         track = latest
         continuation.yield(snapshot(at: clock.now()))
