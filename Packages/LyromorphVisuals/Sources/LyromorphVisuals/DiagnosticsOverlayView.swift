@@ -51,9 +51,21 @@ public struct DiagnosticsOverlayView: View {
         .foregroundStyle(.white.opacity(0.92))
         .allowsHitTesting(false)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(
-            "Diagnostics: \(snapshot.formattedFPS), audio \(snapshot.audioSource), power \(snapshot.powerMode), lyrics \(snapshot.lyricsProvider), offset \(snapshot.formattedOffset)"
-        )
+        .accessibilityLabel(accessibilitySummary)
+    }
+
+    private var accessibilitySummary: String {
+        var parts = [
+            "Diagnostics: \(snapshot.formattedFPS) of \(snapshot.targetFPS) fps",
+            "audio \(snapshot.audioSource)",
+            "power \(snapshot.powerMode)"
+        ]
+        if let bpm = snapshot.detectedBPM {
+            parts.append("\(Int(bpm.rounded())) BPM")
+        }
+        parts.append("lyrics \(snapshot.lyricsProvider)")
+        parts.append("offset \(snapshot.formattedOffset)")
+        return parts.joined(separator: ", ")
     }
 
     private func row(label: String, value: String) -> some View {

@@ -20,6 +20,7 @@ struct PlayerView: View {
     @State private var breathing = false
     @State private var focusedAuxiliaryControls: Set<PlayerControl> = []
     @State private var handledTestLyricsRequestID = 0
+    @State private var handledOpenLyricsRequestID = 0
     @FocusState private var playerRootFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openSettings) private var openSettings
@@ -85,11 +86,30 @@ struct PlayerView: View {
                 handledTestLyricsRequestID = model.testLyricsRequestID
                 startPreview()
             }
+            if model.openLyricsRequestID != handledOpenLyricsRequestID {
+                handledOpenLyricsRequestID = model.openLyricsRequestID
+                presentation.showLyrics()
+            }
         }
         .onChange(of: model.testLyricsRequestID) { _, newValue in
             guard newValue != handledTestLyricsRequestID else { return }
             handledTestLyricsRequestID = newValue
             startPreview()
+        }
+        .onChange(of: model.openLyricsRequestID) { _, newValue in
+            guard newValue != handledOpenLyricsRequestID else { return }
+            handledOpenLyricsRequestID = newValue
+            presentation.showLyrics()
+        }
+        .onChange(of: model.bookmarkFeedback) { _, newValue in
+            if !newValue.isEmpty, let window = NSApp.keyWindow {
+                NSAccessibility.post(element: window, notification: .announcementRequested, userInfo: [.announcement: newValue])
+            }
+        }
+        .onChange(of: model.importLyricsStatus) { _, newValue in
+            if !newValue.isEmpty, let window = NSApp.keyWindow {
+                NSAccessibility.post(element: window, notification: .announcementRequested, userInfo: [.announcement: newValue])
+            }
         }
         .onDisappear {
             isPlayerActive = false
@@ -148,110 +168,12 @@ struct PlayerView: View {
             )
             .frame(height: 520)
         }
-        .sheet(isPresented: Binding(
-            get: { model.showingQuickSwitcher },
-            set: { model.showingQuickSwitcher = $0 }
-        )) {
-            QuickSwitcherView(
-                profiles: model.allSceneProfiles,
-                activeTheme: model.settings.selectedTheme,
-                onSelectProfile: { model.applySceneProfile($0) },
-                onSelectTheme: { model.settings.selectedTheme = $0 },
-                onDismiss: { model.showingQuickSwitcher = false }
-            )
-        }
-        .sheet(isPresented: Binding(
-            get: { model.showingLyricCardExporter },
-            set: {
-                model.showingLyricCardExporter = $0
-                if !$0 { model.cardExportOverrideQuote = nil }
-            }
-        )) {
-            let currentFrame = model.frameState(for: CGSize(width: 800, height: 600))
-            let quote = model.cardExportOverrideQuote
-            let cardTrack: TrackMetadata? = quote.map {
-                TrackMetadata(
-                    persistentID: $0.trackID,
-                    title: $0.trackTitle,
-                    artist: $0.artist,
-                    album: $0.album,
-                    duration: currentFrame.playback.track?.persistentID == $0.trackID ? (currentFrame.playback.track?.duration ?? 0) : 0,
-                    artworkData: currentFrame.playback.track?.persistentID == $0.trackID ? currentFrame.playback.track?.artworkData : nil
-                )
-            } ?? currentFrame.playback.track
-            let activeLineIdx = currentFrame.lyrics.flatMap { LyricsTimeline.activeLine(in: $0, at: currentFrame.playback.position) }
-            LyricCardExportSheet(
-                track: cardTrack,
-                lyrics: currentFrame.lyrics,
-                palette: currentFrame.resolvedArtworkPalette,
-                typography: model.settings.typography,
-                initialSelectedLineIndex: activeLineIdx,
-                overrideLines: quote.map { [$0.text] },
-                onDismiss: {
-                    model.cardExportOverrideQuote = nil
-                    model.showingLyricCardExporter = false
-                }
-            )
-        }
-        .sheet(isPresented: Binding(
-            get: { model.showingLyricJournal },
-            set: { model.showingLyricJournal = $0 }
-        )) {
-            LyricJournalView(
-                quotes: model.savedQuotes,
-                history: model.listeningHistory,
-                currentTrackID: model.playback.track?.persistentID,
-                onSeek: { position in
-                    model.transportActions().seek(position)
-                },
-                onExportQuote: { quote in
-                    model.exportQuoteAsCard(quote)
-                },
-                onDeleteQuote: { id in
-                    model.deleteSavedQuote(id: id)
-                },
-                onClearHistory: {
-                    model.clearListeningHistory()
-                },
-                onDismiss: { model.showingLyricJournal = false }
-            )
-        }
-        .sheet(isPresented: Binding(
-            get: { model.showingTapToTimeEditor },
-            set: { model.showingTapToTimeEditor = $0 }
-        )) {
-            let currentFrame = model.frameState(for: CGSize(width: 800, height: 600))
-            TapToTimeEditorView(
-                trackTitle: currentFrame.playback.track?.title ?? "Current Track",
-                trackDuration: currentFrame.playback.duration,
-                initialLines: currentFrame.lyrics?.lines.map(\.text) ?? [],
-                currentPosition: { model.playback.position },
-                isPlaying: model.isPlaying,
-                onTogglePlayPause: { model.transportActions().playPause() },
-                onSave: { timed in
-                    Task { await model.saveTapToTimeLyrics(timed) }
-                },
-                onDismiss: { model.showingTapToTimeEditor = false }
-            )
-        }
-        .sheet(isPresented: Binding(
-            get: { model.showingLyricsVersionPicker },
-            set: { model.showingLyricsVersionPicker = $0 }
-        )) {
-            LyricsVersionPickerView(
-                trackTitle: model.playback.track?.title ?? "Current Track",
-                candidates: model.alternateLyricsCandidates,
-                isLoading: model.isLoadingAlternateLyrics,
-                onSelect: { candidate in
-                    Task { await model.selectLyricsCandidate(candidate) }
-                },
-                onRefresh: {
-                    Task { await model.fetchAlternateLyricsCandidates() }
-                },
-                onDismiss: { model.showingLyricsVersionPicker = false }
-            )
-        }
         .modifier(LyricTranslationModifier(model: model))
+        .overlay(alignment: .top) {
+            transientFeedbackBanner
+                .padding(.top, 48)
+                .allowsHitTesting(false)
+        }
         .background {
             Group {
                 Button("Quick Switcher") { model.presentQuickSwitcher() }
@@ -263,13 +185,13 @@ struct PlayerView: View {
                 Button("Lyrics Earlier") {
                     model.adjustLyricTimingOffset(by: -CachedTrackData.timingOffsetStep)
                 }
-                .keyboardShortcut("[", modifiers: [])
+                .keyboardShortcut("[", modifiers: .option)
                 Button("Lyrics Later") {
                     model.adjustLyricTimingOffset(by: CachedTrackData.timingOffsetStep)
                 }
-                .keyboardShortcut("]", modifiers: [])
+                .keyboardShortcut("]", modifiers: .option)
                 Button("Reset Lyric Sync") { model.resetLyricTimingOffset() }
-                    .keyboardShortcut("\\", modifiers: [])
+                    .keyboardShortcut("\\", modifiers: .option)
             }
             .opacity(0)
             .accessibilityHidden(true)
@@ -301,13 +223,15 @@ struct PlayerView: View {
                     systemImage: "magnifyingglass",
                     accessibilityLabel: "Quick Switcher",
                     tooltip: "Quick Switcher (⌘K)",
-                    action: { model.presentQuickSwitcher() }
+                    action: { model.presentQuickSwitcher() },
+                    onFocusChange: { updateAuxiliaryFocus(.switcher, focused: $0) }
                 )
                 PlayerIconCircleButton(
                     systemImage: "slider.horizontal.3",
                     accessibilityLabel: "Visual Settings",
                     tooltip: "Visual Settings",
-                    action: { model.presentGlowSettings() }
+                    action: { model.presentGlowSettings() },
+                    onFocusChange: { updateAuxiliaryFocus(.settings, focused: $0) }
                 )
             }
         }
@@ -315,6 +239,33 @@ struct PlayerView: View {
         .padding(.top, 10)
         .padding(.bottom, 4)
         .frame(maxWidth: .infinity, alignment: .top)
+    }
+
+    @ViewBuilder
+    private var transientFeedbackBanner: some View {
+        if !model.bookmarkFeedback.isEmpty {
+            Label(model.bookmarkFeedback, systemImage: "bookmark.fill")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Color.black.opacity(0.78), in: Capsule())
+                .overlay(Capsule().strokeBorder(.white.opacity(0.18), lineWidth: 0.75))
+                .transition(.opacity)
+        } else if !model.importLyricsStatus.isEmpty {
+            Label(
+                model.importLyricsStatus,
+                systemImage: model.importLyricsIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill"
+            )
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(model.importLyricsIsError ? Color.orange : .white)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(Color.black.opacity(0.78), in: Capsule())
+            .overlay(Capsule().strokeBorder(.white.opacity(0.18), lineWidth: 0.75))
+            .lineLimit(1)
+            .transition(.opacity)
+        }
     }
 
     private func modeSwitcher(compact: Bool) -> some View {
@@ -335,7 +286,7 @@ struct PlayerView: View {
                 compact: compact,
                 accessibilityLabel: "Show Immersive",
                 control: .immersive,
-                action: { presentation.toggleImmersive() }
+                action: { presentation.showImmersive() }
             )
             modeSegmentButton(
                 title: "Lyrics",
@@ -344,7 +295,7 @@ struct PlayerView: View {
                 compact: compact,
                 accessibilityLabel: "Lyrics",
                 control: .lyrics,
-                action: { presentation.toggleLyrics() }
+                action: { presentation.showLyrics() }
             )
         }
         .padding(3)
@@ -428,23 +379,27 @@ struct PlayerView: View {
                 transport: TransportActions()
             )
             VStack {
-                HStack(spacing: 8) {
-                    Color.clear.frame(width: 64, height: 1)
-                    Label("Preview — not Now Playing", systemImage: "sparkles")
+                HStack(spacing: 6) {
+                    Color.clear.frame(width: 60, height: 1)
+                    Label("Preview", systemImage: "sparkles")
                         .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 30)
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 28)
+                        .background(Color.black.opacity(0.5), in: Capsule())
                         .background(.ultraThinMaterial, in: Capsule())
                         .overlay(Capsule().strokeBorder(.white.opacity(0.14), lineWidth: 0.75))
+                        .accessibilityLabel("Preview — not Now Playing")
                         .accessibilityIdentifier("player.syntheticPreviewNotice")
-                    Spacer()
+                    Spacer(minLength: 4)
                     Button("Close Preview", action: stopPreview)
                         .font(.caption.weight(.semibold))
                         .buttonStyle(.plain)
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 30)
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 28)
+                        .background(Color.black.opacity(0.5), in: Capsule())
                         .background(.ultraThinMaterial, in: Capsule())
                         .overlay(Capsule().strokeBorder(.white.opacity(0.14), lineWidth: 0.75))
+                        .keyboardShortcut(.cancelAction)
                 }
                 .padding(.horizontal, 12)
                 .padding(.top, 10)
@@ -548,17 +503,6 @@ struct PlayerView: View {
                 lyricCaptionStrip(frame: frame)
                     .padding(.top, 10)
                     .padding(.horizontal, 20)
-
-                if !model.importLyricsStatus.isEmpty {
-                    Label(model.importLyricsStatus, systemImage: "checkmark.circle.fill")
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(.white.opacity(0.85))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(.white.opacity(0.1), in: Capsule())
-                        .lineLimit(1)
-                        .padding(.top, 6)
-                }
 
                 // Scrubber + Hero Transport
                 PlayerTransport(
@@ -684,15 +628,23 @@ struct PlayerView: View {
         return ZStack {
             oledBaseColor.ignoresSafeArea()
 
-            PlayerArtwork(track: frame.playback.track, palette: frame.palette, contentMode: .fill)
-                .frame(width: max(1, frame.viewport.width), height: max(1, frame.viewport.height))
-                .scaleEffect(breathing && allowsMotion ? 1.022 : 1)
-                .animation(
-                    allowsMotion ? .easeInOut(duration: model.breathingCycleDuration).repeatForever(autoreverses: true) : nil,
-                    value: breathing
-                )
-                .clipped()
-                .ignoresSafeArea()
+            if allowsMotion && isPlayerActive {
+                TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+                    let cycle = max(2.0, model.breathingCycleDuration)
+                    let phase = context.date.timeIntervalSinceReferenceDate / cycle * 2.0 * .pi
+                    let scale = 1.0 + 0.011 * (1.0 - cos(phase))
+                    PlayerArtwork(track: frame.playback.track, palette: frame.palette, contentMode: .fill)
+                        .frame(width: max(1, frame.viewport.width), height: max(1, frame.viewport.height))
+                        .scaleEffect(scale)
+                        .clipped()
+                        .ignoresSafeArea()
+                }
+            } else {
+                PlayerArtwork(track: frame.playback.track, palette: frame.palette, contentMode: .fill)
+                    .frame(width: max(1, frame.viewport.width), height: max(1, frame.viewport.height))
+                    .clipped()
+                    .ignoresSafeArea()
+            }
 
             // Strong calibrated scrims guarantee text legibility even on pure-white covers
             LinearGradient(
@@ -799,7 +751,8 @@ struct PlayerView: View {
     // MARK: - Lyrics Mode
 
     private func lyrics(frame: VisualizerFrameState) -> some View {
-        ZStack {
+        let isWide = frame.viewport.width >= 520
+        return ZStack {
             if lyricsDisplayStyle == .karaoke {
                 UniversalBackgroundView(state: frame, isActive: isPlayerActive)
                     .ignoresSafeArea()
@@ -813,61 +766,12 @@ struct PlayerView: View {
                 PlayerLyricsStage(model: model, state: frame, isActive: isPlayerActive)
             }
 
-            VStack {
-                HStack(spacing: 8) {
-                    Color.clear.frame(width: 68, height: 1)
-                        .allowsHitTesting(false)
-                    HStack(spacing: 2) {
-                        lyricsStylePillButton(title: "Visual", style: .visual)
-                        lyricsStylePillButton(title: "Karaoke", style: .karaoke)
-                    }
-                    .padding(3)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .overlay(Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 0.75))
-
-                    Spacer()
-
-                    HStack(spacing: 6) {
-                        PlayerIconCircleButton(
-                            systemImage: "square.and.arrow.up",
-                            accessibilityLabel: "Export Lyric Card",
-                            tooltip: "Export Lyric Card (⌘⇧S)",
-                            action: { model.presentLyricCardExporter() }
-                        )
-                        PlayerIconCircleButton(
-                            systemImage: "magnifyingglass",
-                            accessibilityLabel: "Quick Switcher",
-                            tooltip: "Quick Switcher (⌘K)",
-                            action: { model.presentQuickSwitcher() }
-                        )
-                        PlayerIconCircleButton(
-                            systemImage: "slider.horizontal.3",
-                            accessibilityLabel: "Visual Settings",
-                            tooltip: "Visual Settings",
-                            action: { model.presentGlowSettings() }
-                        )
-                        Button {
-                            presentation.toggleLyrics()
-                        } label: {
-                            Label("Close Lyrics", systemImage: "xmark")
-                                .font(.system(size: 12, weight: .semibold))
-                                .labelStyle(.titleAndIcon)
-                                .padding(.horizontal, 12)
-                                .frame(minHeight: 32)
-                                .background(.ultraThinMaterial, in: Capsule())
-                                .overlay(Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 0.75))
-                        }
-                        .buttonStyle(.plain)
-                        .help("Return to Player Card")
-                        .accessibilityLabel("Close Lyrics")
-                    }
-                }
-                .padding(.top, 10)
-                .padding(.horizontal, 14)
+            VStack(spacing: 6) {
+                topChromeBar(isWide: isWide)
 
                 Spacer()
 
-                lyricsSyncAndToolsBar
+                lyricsSyncAndToolsBar(isCompact: frame.viewport.width < 460)
                     .padding(.bottom, 12)
             }
         }
@@ -878,22 +782,34 @@ struct PlayerView: View {
         return Button(title) {
             lyricsDisplayStyle = style
         }
-        .font(.system(size: 11.5, weight: .semibold))
-        .foregroundStyle(isSelected ? .white : .white.opacity(0.68))
-        .padding(.horizontal, 10)
-        .frame(minHeight: 24)
+        .font(.system(size: 11, weight: .semibold))
+        .foregroundStyle(isSelected ? .white : .white.opacity(0.7))
+        .padding(.horizontal, 9)
+        .frame(minHeight: 28)
         .background(Capsule().fill(isSelected ? .white.opacity(0.22) : .clear))
+        .contentShape(Capsule())
         .buttonStyle(.plain)
         .accessibilityLabel("\(title) lyrics mode")
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }
 
-    private var lyricsSyncAndToolsBar: some View {
-        HStack(spacing: 6) {
-            Button("-50ms") {
+    private func lyricsSyncAndToolsBar(isCompact: Bool) -> some View {
+        HStack(spacing: 4) {
+            HStack(spacing: 2) {
+                lyricsStylePillButton(title: "Visual", style: .visual)
+                lyricsStylePillButton(title: "Karaoke", style: .karaoke)
+            }
+            .padding(2)
+            .background(.white.opacity(0.08), in: Capsule())
+
+            Divider().frame(height: 14).overlay(.white.opacity(0.2)).padding(.horizontal, 2)
+
+            Button("-50") {
                 model.adjustLyricTimingOffset(by: -CachedTrackData.timingOffsetStep)
             }
-            .help("Shift lyrics earlier ([)")
+            .frame(minWidth: 28, minHeight: 28)
+            .contentShape(Rectangle())
+            .help("Shift lyrics earlier (⌥[)")
             .accessibilityLabel("Shift lyrics earlier 50 milliseconds")
 
             Button(formattedLyricOffset(model.currentLyricTimingOffset)) {
@@ -901,65 +817,111 @@ struct PlayerView: View {
             }
             .font(.system(size: 11, weight: .semibold, design: .monospaced))
             .monospacedDigit()
-            .help("Reset lyric sync offset (\\)")
+            .frame(minHeight: 28)
+            .padding(.horizontal, 2)
+            .contentShape(Rectangle())
+            .help("Reset lyric sync offset (⌥\\)")
             .accessibilityLabel("Lyric sync offset \(formattedLyricOffset(model.currentLyricTimingOffset)). Click to reset.")
 
-            Button("+50ms") {
+            Button("+50") {
                 model.adjustLyricTimingOffset(by: CachedTrackData.timingOffsetStep)
             }
-            .help("Shift lyrics later (])")
+            .frame(minWidth: 28, minHeight: 28)
+            .contentShape(Rectangle())
+            .help("Shift lyrics later (⌥])")
             .accessibilityLabel("Shift lyrics later 50 milliseconds")
 
-            Divider().frame(height: 12).overlay(.white.opacity(0.22))
+            Divider().frame(height: 14).overlay(.white.opacity(0.2)).padding(.horizontal, 2)
 
-            Button("Versions") {
-                model.presentLyricsVersionPicker()
-            }
-            .help("Switch LRCLIB lyrics version")
-
-            Button("Tap-Sync") {
-                model.presentTapToTimeEditor()
-            }
-            .help("Tap-to-time lyrics creator")
-
-            Button("Card") {
-                model.presentLyricCardExporter()
-            }
-            .help("Export shareable lyric card (⌘⇧S)")
-
-            Button {
-                _ = model.bookmarkCurrentLyricLine()
-            } label: {
-                Image(systemName: model.bookmarkFeedback.isEmpty ? "bookmark" : "bookmark.fill")
-                    .foregroundStyle(model.bookmarkFeedback.isEmpty ? .white.opacity(0.85) : Color.accentColor)
-            }
-            .disabled(model.playback.track == nil)
-            .help("Bookmark current lyric line (⌘B)")
-            .accessibilityLabel("Bookmark current lyric line")
-
-            Button {
-                if model.isCurrentTrackThemePinned {
-                    model.unpinCurrentTrackTheme()
-                } else {
-                    model.pinCurrentThemeForTrack()
+            if isCompact {
+                Menu {
+                    Button("Versions…") { model.presentLyricsVersionPicker() }
+                    Button("Tap-to-Time Sync…") { model.presentTapToTimeEditor() }
+                    Button("Bookmark Current Line (⌘B)") { _ = model.bookmarkCurrentLyricLine() }
+                        .disabled(model.playback.track == nil)
+                    Button("Saved Lines & History…") { model.presentLyricJournal() }
+                    Button("Export Lyric Card… (⌘⇧S)") { model.presentLyricCardExporter() }
+                    Button(model.isCurrentTrackThemePinned ? "Unpin Theme for Track" : "Pin Theme for Track") {
+                        if model.isCurrentTrackThemePinned {
+                            model.unpinCurrentTrackTheme()
+                        } else {
+                            model.pinCurrentThemeForTrack()
+                        }
+                    }
+                    .disabled(model.playback.track == nil)
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .font(.system(size: 14, weight: .semibold))
+                        .frame(width: 28, height: 28)
+                        .contentShape(Circle())
                 }
-            } label: {
-                Image(systemName: model.isCurrentTrackThemePinned ? "pin.fill" : "pin")
-                    .foregroundStyle(model.isCurrentTrackThemePinned ? Color.accentColor : .white.opacity(0.85))
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .help("More lyric tools")
+                .accessibilityLabel("More lyric tools")
+            } else {
+                Button("Versions") {
+                    model.presentLyricsVersionPicker()
+                }
+                .padding(.horizontal, 4)
+                .frame(minHeight: 28)
+                .help("Switch LRCLIB lyrics version")
+                .accessibilityLabel("Switch lyrics version")
+
+                Button("Tap-Sync") {
+                    model.presentTapToTimeEditor()
+                }
+                .padding(.horizontal, 4)
+                .frame(minHeight: 28)
+                .help("Tap-to-time lyrics creator")
+                .accessibilityLabel("Open Tap-to-Time lyrics creator")
+
+                Button("Card") {
+                    model.presentLyricCardExporter()
+                }
+                .padding(.horizontal, 4)
+                .frame(minHeight: 28)
+                .help("Export shareable lyric card (⌘⇧S)")
+                .accessibilityLabel("Export lyric card")
+
+                Button {
+                    _ = model.bookmarkCurrentLyricLine()
+                } label: {
+                    Image(systemName: model.bookmarkFeedback.isEmpty ? "bookmark" : "bookmark.fill")
+                        .foregroundStyle(model.bookmarkFeedback.isEmpty ? .white.opacity(0.85) : Color.accentColor)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Circle())
+                }
+                .disabled(model.playback.track == nil)
+                .help("Bookmark current lyric line (⌘B)")
+                .accessibilityLabel("Bookmark current lyric line")
+
+                Button {
+                    if model.isCurrentTrackThemePinned {
+                        model.unpinCurrentTrackTheme()
+                    } else {
+                        model.pinCurrentThemeForTrack()
+                    }
+                } label: {
+                    Image(systemName: model.isCurrentTrackThemePinned ? "pin.fill" : "pin")
+                        .foregroundStyle(model.isCurrentTrackThemePinned ? Color.accentColor : .white.opacity(0.85))
+                        .frame(width: 28, height: 28)
+                        .contentShape(Circle())
+                }
+                .disabled(model.playback.track == nil)
+                .help(model.isCurrentTrackThemePinned ? "Unpin theme for this track" : "Pin current theme for this track")
+                .accessibilityLabel(model.isCurrentTrackThemePinned ? "Unpin track theme" : "Pin track theme")
             }
-            .disabled(model.playback.track == nil)
-            .help(model.isCurrentTrackThemePinned ? "Unpin theme for this track" : "Pin current theme for this track")
-            .accessibilityLabel(model.isCurrentTrackThemePinned ? "Unpin track theme" : "Pin track theme")
         }
         .font(.system(size: 11, weight: .semibold))
-        .foregroundStyle(.white.opacity(0.88))
+        .foregroundStyle(.white.opacity(0.9))
         .buttonStyle(.plain)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
         .background(
             ZStack {
                 Capsule(style: .continuous).fill(.ultraThinMaterial)
-                Capsule(style: .continuous).fill(Color.black.opacity(0.45))
+                Capsule(style: .continuous).fill(Color.black.opacity(0.5))
             }
         )
         .overlay(Capsule(style: .continuous).strokeBorder(.white.opacity(0.14), lineWidth: 0.75))
@@ -1072,7 +1034,7 @@ struct PlayerView: View {
             Button(model.settings.showsClock ? "Hide Clock" : "Show Clock") {
                 model.settings.showsClock.toggle()
             }
-            Button("Edge Glow Settings…") { model.presentGlowSettings() }
+            Button("Visual Settings…") { model.presentGlowSettings() }
             Button(model.settings.ambientMotionPaused ? "Resume Motion" : "Pause Motion") {
                 model.settings.ambientMotionPaused.toggle()
             }
@@ -1100,11 +1062,11 @@ struct PlayerView: View {
     }
 
     private func trackSubtitle(for track: TrackMetadata?) -> String {
-        guard let track else { return "Play something in Apple Music" }
+        guard let track else { return "Play something in Apple Music or Spotify" }
         let artist = track.artist.trimmingCharacters(in: .whitespacesAndNewlines)
         let album = track.album.trimmingCharacters(in: .whitespacesAndNewlines)
         if !artist.isEmpty && !album.isEmpty { return "\(artist) — \(album)" }
-        return !artist.isEmpty ? artist : (!album.isEmpty ? album : "Apple Music")
+        return !artist.isEmpty ? artist : (!album.isEmpty ? album : "Apple Music or Spotify")
     }
 
     private func activeCaption(in frame: VisualizerFrameState) -> String? {
@@ -1134,9 +1096,9 @@ struct PlayerView: View {
     }
 
     private func cardArtworkSize(for frame: VisualizerFrameState) -> CGFloat {
-        let byWidth = frame.viewport.width * 0.62
-        let byHeight = frame.viewport.height * 0.38
-        return min(320, max(150, min(byWidth, byHeight)))
+        let byWidth = frame.viewport.width * 0.58
+        let byHeight = frame.viewport.height * 0.32
+        return min(300, max(124, min(byWidth, byHeight)))
     }
 
     private func displayTitle(_ mode: DisplayMode) -> String {
@@ -1199,7 +1161,7 @@ struct PlayerImmersiveControlsState {
 }
 
 private enum PlayerControl: Hashable {
-    case lyrics, settings, card, immersive
+    case lyrics, settings, switcher, card, immersive
 }
 
 private enum LyricsDisplayStyle: String, CaseIterable, Hashable {
@@ -1235,7 +1197,7 @@ private struct PlayerModeSegmentButton: View {
             }
             .foregroundStyle(isActive ? .white : .white.opacity(isHovered ? 0.92 : 0.68))
             .padding(.horizontal, compact && !isActive ? 9 : 11)
-            .frame(minHeight: 26)
+            .frame(minHeight: 28)
             .background(
                 Capsule(style: .continuous)
                     .fill(isActive ? .white.opacity(0.22) : (isHovered ? .white.opacity(0.08) : .clear))
@@ -1258,7 +1220,9 @@ private struct PlayerIconCircleButton: View {
     let accessibilityLabel: String
     let tooltip: String
     let action: () -> Void
+    var onFocusChange: (Bool) -> Void = { _ in }
     @State private var isHovered = false
+    @FocusState private var focused: Bool
 
     var body: some View {
         Button(action: action) {
@@ -1273,6 +1237,9 @@ private struct PlayerIconCircleButton: View {
         .help(tooltip)
         .accessibilityLabel(accessibilityLabel)
         .onHover { isHovered = $0 }
+        .focusable()
+        .focused($focused)
+        .onChange(of: focused) { _, value in onFocusChange(value) }
     }
 }
 
@@ -1408,6 +1375,7 @@ private struct PlayerScrubber: View {
 
     @State private var isHovered = false
     @State private var isDragging = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var safeDuration: TimeInterval { max(1, duration) }
     private var fraction: CGFloat {
@@ -1455,7 +1423,7 @@ private struct PlayerScrubber: View {
             }
             .frame(height: 18)
             .onHover { isHovered = $0 }
-            .animation(.easeOut(duration: 0.14), value: isEmphasized)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isEmphasized)
 
             HStack {
                 Text(formatPlaybackTime(position))
@@ -1541,24 +1509,28 @@ struct PlayerSettingsButton: View {
 }
 
 private struct PlayerPrimaryPlayButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .frame(width: 50, height: 50)
             .background(.white, in: Circle())
             .shadow(color: .black.opacity(0.32), radius: 10, y: 4)
-            .scaleEffect(configuration.isPressed ? 0.94 : 1.0)
+            .scaleEffect(!reduceMotion && configuration.isPressed ? 0.94 : 1.0)
             .opacity(configuration.isPressed ? 0.9 : 1.0)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 
 private struct PlayerSecondaryTransportButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .frame(width: 40, height: 40)
             .background(.white.opacity(configuration.isPressed ? 0.2 : 0.08), in: Circle())
-            .scaleEffect(configuration.isPressed ? 0.95 : 1.0)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .scaleEffect(!reduceMotion && configuration.isPressed ? 0.95 : 1.0)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 
@@ -1589,6 +1561,9 @@ struct PlayerLyricsStage: View {
             isActive: isActive,
             motionPaused: model.settings.ambientMotionPaused,
             displayMode: model.settings.displayMode,
+            showsDedicatedControls: false,
+            diagnosticsTopPadding: 54,
+            diagnosticsAlignment: .topTrailing,
             onDisplayModeSelected: { mode in Task { @MainActor in model.selectDisplayMode(mode) } },
             onThemeSelected: { theme in Task { @MainActor in model.settings.selectedTheme = theme } },
             onToggleClock: { Task { @MainActor in model.settings.showsClock.toggle() } },

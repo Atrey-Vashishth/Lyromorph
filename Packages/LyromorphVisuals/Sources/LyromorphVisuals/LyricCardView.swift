@@ -102,17 +102,20 @@ public struct LyricCardView: View {
 
                 Spacer(minLength: 24)
 
-                VStack(alignment: .leading, spacing: isStory ? 24 : 18) {
+                VStack(alignment: .leading, spacing: isStory ? 24 : 16) {
+                    let count = min(4, payload.selectedLines.count)
+                    let adaptiveSize = count >= 4 ? quoteSize * 0.78 : (count == 3 ? quoteSize * 0.88 : quoteSize)
                     ForEach(Array(payload.selectedLines.prefix(4).enumerated()), id: \.offset) { _, line in
                         Text(line)
                             .font(TypographyResolver.fittedFont(
-                                points: quoteSize,
+                                points: adaptiveSize,
                                 weight: .bold,
                                 choice: payload.typography.font
                             ))
                             .foregroundStyle(.white)
-                            .lineSpacing(8)
-                            .fixedSize(horizontal: false, vertical: true)
+                            .lineSpacing(6)
+                            .lineLimit(3)
+                            .minimumScaleFactor(0.65)
                     }
                 }
                 .padding(.vertical, 12)
@@ -176,6 +179,7 @@ public struct LyricCardExportSheet: View {
     public let onDismiss: () -> Void
 
     @State private var selectedIndices: [Int] = []
+    @State private var activeOverrideLines: [String]?
     @State private var aspectRatio: LyricCardAspectRatio = .square
     @State private var statusMessage = ""
 
@@ -195,6 +199,7 @@ public struct LyricCardExportSheet: View {
         self.initialSelectedLineIndex = initialSelectedLineIndex
         self.overrideLines = overrideLines
         self.onDismiss = onDismiss
+        _activeOverrideLines = State(initialValue: overrideLines)
     }
 
     private var lines: [TimedLine] {
@@ -203,8 +208,8 @@ public struct LyricCardExportSheet: View {
 
     private var currentPayload: LyricCardPayload {
         let chosenLines: [String]
-        if let overrideLines, !overrideLines.isEmpty {
-            chosenLines = overrideLines
+        if let activeOverrideLines, !activeOverrideLines.isEmpty {
+            chosenLines = activeOverrideLines
         } else if selectedIndices.isEmpty {
             chosenLines = lines.prefix(2).map(\.text)
         } else {
@@ -247,34 +252,75 @@ public struct LyricCardExportSheet: View {
 
             HStack(spacing: 16) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Pick 1–4 lines")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 4) {
-                            ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
-                                let isSelected = selectedIndices.contains(index)
-                                Button {
-                                    toggleLine(index)
-                                } label: {
-                                    HStack(spacing: 8) {
-                                        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                                            .foregroundStyle(isSelected ? palette.accent.swiftUIColor : .secondary)
-                                        Text(line.text)
-                                            .font(.system(size: 12.5))
-                                            .foregroundStyle(.primary)
-                                            .lineLimit(2)
-                                            .multilineTextAlignment(.leading)
-                                        Spacer()
-                                    }
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 6)
+                    if let activeOverrideLines, !activeOverrideLines.isEmpty {
+                        Text("Saved Quote")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(Array(activeOverrideLines.enumerated()), id: \.offset) { _, text in
+                                Text("\"\(text)\"")
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                    .foregroundStyle(.primary)
+                                    .padding(10)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                                     .background(
                                         RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                            .fill(isSelected ? palette.primary.swiftUIColor.opacity(0.22) : .clear)
+                                            .fill(palette.primary.swiftUIColor.opacity(0.22))
                                     )
+                            }
+                            if !lines.isEmpty {
+                                Button("Switch to Current Track Lyrics") {
+                                    self.activeOverrideLines = nil
                                 }
-                                .buttonStyle(.plain)
+                                .font(.caption.weight(.medium))
+                                .controlSize(.small)
+                            }
+                        }
+                        Spacer()
+                    } else if lines.isEmpty {
+                        Text("Pick 1–4 lines")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        VStack(spacing: 8) {
+                            Image(systemName: "text.quote")
+                                .font(.system(size: 24, weight: .light))
+                                .foregroundStyle(.secondary)
+                            Text("No lyrics loaded for this track.\nThe card will feature the track title.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        Text("Pick 1–4 lines")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 4) {
+                                ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
+                                    let isSelected = selectedIndices.contains(index)
+                                    Button {
+                                        toggleLine(index)
+                                    } label: {
+                                        HStack(spacing: 8) {
+                                            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                                .foregroundStyle(isSelected ? palette.accent.swiftUIColor : .secondary)
+                                            Text(line.text)
+                                                .font(.system(size: 12.5))
+                                                .foregroundStyle(.primary)
+                                                .lineLimit(2)
+                                                .multilineTextAlignment(.leading)
+                                            Spacer()
+                                        }
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 6)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                .fill(isSelected ? palette.primary.swiftUIColor.opacity(0.22) : .clear)
+                                        )
+                                    }
+                                    .buttonStyle(.plain)
+                                }
                             }
                         }
                     }

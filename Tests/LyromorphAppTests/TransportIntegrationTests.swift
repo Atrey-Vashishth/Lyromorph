@@ -75,7 +75,7 @@ final class TransportIntegrationTests: XCTestCase {
         let lastSeek = await scripting.lastSeek
         XCTAssertEqual(seekCalls, 1)
         XCTAssertEqual(lastSeek, 42)
-        XCTAssertEqual(model.connectionTestStatus, "Playback control failed. Check Music.app automation permission.")
+        XCTAssertEqual(model.connectionTestStatus, "Playback control failed. Check Apple Music or Spotify automation permission.")
         await coordinator.stop()
     }
 
@@ -132,7 +132,7 @@ final class TransportIntegrationTests: XCTestCase {
         XCTAssertEqual(readsAfterWrite, readsBeforeWrite)
         XCTAssertEqual(model.playback.track?.persistentID, "TRACK-A")
         XCTAssertEqual(model.playback.track?.isFavorited, false)
-        XCTAssertEqual(model.connectionTestStatus, "Playback control failed. Check Music.app automation permission.")
+        XCTAssertEqual(model.connectionTestStatus, "Playback control failed. Check Apple Music or Spotify automation permission.")
         await model.stop()
     }
 

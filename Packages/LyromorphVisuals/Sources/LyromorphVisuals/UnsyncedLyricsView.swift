@@ -12,10 +12,10 @@ public struct UnsyncedLyricsView: View {
 
     public var body: some View {
         let topPad = max(60.0, CGFloat(state.safeArea.top) + 48.0)
-        let bottomPad = max(56.0, CGFloat(state.safeArea.bottom) + 48.0)
+        let bottomPad = max(120.0, CGFloat(state.safeArea.bottom) + 96.0)
         let bodySize = TypographyResolver.scaled(22.0, settings: state.typography)
 
-        ScrollView(.vertical, showsIndicators: false) {
+        ScrollView(.vertical, showsIndicators: true) {
             VStack(spacing: 16) {
                 Text("Lyrics · Unsynced")
                     .font(.caption.weight(.semibold))
@@ -29,7 +29,7 @@ public struct UnsyncedLyricsView: View {
                     )
                     .accessibilityIdentifier("unsynced-lyrics-badge")
 
-                ForEach(Array(lyrics.lines.enumerated()), id: \.offset) { _, line in
+                ForEach(Array(lyrics.lines.enumerated()), id: \.offset) { index, line in
                     VStack(spacing: 4) {
                         Text(line.text)
                             .font(TypographyResolver.fittedFont(points: bodySize, weight: .semibold, choice: state.typography.font))
@@ -38,7 +38,13 @@ public struct UnsyncedLyricsView: View {
                         if state.showRomanization, let romanized = LyricRomanizer.romanize(line.text) {
                             Text(romanized)
                                 .font(.caption.weight(.medium))
-                                .foregroundStyle(.white.opacity(0.58))
+                                .foregroundStyle(.white.opacity(0.64))
+                                .multilineTextAlignment(.center)
+                        }
+                        if state.showTranslation, let translated = state.translatedLines[index], !translated.isEmpty {
+                            Text(translated)
+                                .font(.system(size: 13.5, weight: .medium, design: .rounded))
+                                .foregroundStyle(state.resolvedArtworkPalette.highlight.swiftUIColor.opacity(0.92))
                                 .multilineTextAlignment(.center)
                         }
                     }

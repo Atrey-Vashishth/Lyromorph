@@ -42,13 +42,16 @@ public struct QuickSwitcherView: View {
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(.white)
                     .focused($searchFocused)
+                    .accessibilityLabel("Search scene profiles and styles")
                     .onSubmit { commitSelection() }
                 if !query.isEmpty {
                     Button {
                         query = ""
                     } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.white.opacity(0.5))
+                            .foregroundStyle(.white.opacity(0.55))
+                            .frame(width: 28, height: 28)
+                            .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
                     .help("Clear search")
@@ -56,15 +59,17 @@ public struct QuickSwitcherView: View {
                 }
                 Button("Esc") { onDismiss() }
                     .font(.system(size: 11, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.75))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
+                    .foregroundStyle(.white.opacity(0.78))
+                    .padding(.horizontal, 10)
+                    .frame(minHeight: 28)
                     .background(
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
                             .fill(.white.opacity(0.1))
                     )
+                    .contentShape(RoundedRectangle(cornerRadius: 6))
                     .buttonStyle(.plain)
                     .keyboardShortcut(.cancelAction)
+                    .accessibilityLabel("Close Quick Switcher")
                     .help("Close Quick Switcher")
             }
             .padding(.horizontal, 16)
@@ -122,6 +127,7 @@ public struct QuickSwitcherView: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
             .background(.black.opacity(0.22))
+            .accessibilityHidden(true)
         }
         .frame(minWidth: 460, idealWidth: 540, minHeight: 340, idealHeight: 420)
         .background(
@@ -129,10 +135,6 @@ public struct QuickSwitcherView: View {
                 Rectangle().fill(.ultraThinMaterial)
                 Color(red: 0.055, green: 0.055, blue: 0.06).opacity(0.88)
             }
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 0)
-                .strokeBorder(.white.opacity(0.08), lineWidth: 0.5)
         )
         .environment(\.colorScheme, .dark)
         .onAppear { searchFocused = true }
@@ -154,7 +156,7 @@ public struct QuickSwitcherView: View {
     private func legendItem(keys: String, label: String) -> some View {
         HStack(spacing: 4) {
             Text(keys)
-                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                .font(.system(size: 11, weight: .semibold, design: .rounded))
                 .foregroundStyle(.white.opacity(0.75))
                 .padding(.horizontal, 5)
                 .padding(.vertical, 2)
@@ -208,8 +210,8 @@ public struct QuickSwitcherView: View {
                 }
 
                 Text(item.kind == .profile ? "Scene" : "Style")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.68))
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.72))
                     .padding(.horizontal, 7)
                     .padding(.vertical, 3)
                     .background(Capsule().fill(.white.opacity(0.09)))
@@ -223,6 +225,7 @@ public struct QuickSwitcherView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected || isActiveTheme ? [.isSelected] : [])
     }
 
     private func moveSelection(delta: Int) {

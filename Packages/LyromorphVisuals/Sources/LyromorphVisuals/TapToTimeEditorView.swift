@@ -9,6 +9,8 @@ public struct TapToTimeEditorView: View {
     public let initialLines: [String]
     public let currentPosition: () -> TimeInterval
     public let isPlaying: Bool
+    public let hasActiveTrack: Bool
+    public let onSeek: ((TimeInterval) -> Void)?
     public let onTogglePlayPause: () -> Void
     public let onSave: (TimedTrackLyrics) -> Void
     public let onDismiss: () -> Void
@@ -17,6 +19,9 @@ public struct TapToTimeEditorView: View {
     @State private var rawDraftText: String
     @State private var isEditingDraft: Bool
     @State private var statusMessage = ""
+    @State private var confirmDiscardStamps = false
+    @State private var confirmPartialSave = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(
         trackTitle: String,
@@ -24,6 +29,8 @@ public struct TapToTimeEditorView: View {
         initialLines: [String],
         currentPosition: @escaping () -> TimeInterval,
         isPlaying: Bool,
+        hasActiveTrack: Bool = true,
+        onSeek: ((TimeInterval) -> Void)? = nil,
         onTogglePlayPause: @escaping () -> Void,
         onSave: @escaping (TimedTrackLyrics) -> Void,
         onDismiss: @escaping () -> Void
@@ -33,12 +40,18 @@ public struct TapToTimeEditorView: View {
         self.initialLines = initialLines
         self.currentPosition = currentPosition
         self.isPlaying = isPlaying
+        self.hasActiveTrack = hasActiveTrack
+        self.onSeek = onSeek
         self.onTogglePlayPause = onTogglePlayPause
         self.onSave = onSave
         self.onDismiss = onDismiss
         _session = State(initialValue: TapToTimeSession(lines: initialLines))
         _rawDraftText = State(initialValue: initialLines.joined(separator: "\n"))
         _isEditingDraft = State(initialValue: initialLines.isEmpty)
+    }
+
+    private var hasDraftLines: Bool {
+        rawDraftText.components(separatedBy: .newlines).contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 
     public var body: some View {
@@ -53,21 +66,46 @@ public struct TapToTimeEditorView: View {
                         .lineLimit(1)
                 }
                 Spacer()
+                if !isEditingDraft {
+                    TimelineView(.periodic(from: .now, by: 0.1)) { _ in
+                        let pos = formatPlaybackTime(currentPosition())
+                        let dur = trackDuration > 0 ? " / \(formatPlaybackTime(trackDuration))" : ""
+                        Text("\(pos)\(dur)  ·  \(session.timestamps.count)/\(session.lines.count)")
+                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                            .monospacedDigit()
+                            .foregroundStyle(.white.opacity(0.78))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Capsule().fill(.white.opacity(0.08)))
+                    }
+                }
                 Button(isEditingDraft ? "Start Stamping" : "Edit Text") {
                     if isEditingDraft {
                         let parsed = rawDraftText.components(separatedBy: .newlines)
                         session = TapToTimeSession(lines: parsed)
                         isEditingDraft = false
+                    } else if !session.timestamps.isEmpty {
+                        confirmDiscardStamps = true
                     } else {
                         rawDraftText = session.lines.joined(separator: "\n")
                         isEditingDraft = true
                     }
                 }
                 .controlSize(.small)
+                .disabled(isEditingDraft && !hasDraftLines)
                 Button("Close", action: onDismiss)
                     .keyboardShortcut(.cancelAction)
             }
             .padding(16)
+
+            if !hasActiveTrack {
+                Label("Start playing a track to save synced lyrics.", systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.orange)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
 
             Divider().overlay(.white.opacity(0.1))
 
@@ -81,6 +119,7 @@ public struct TapToTimeEditorView: View {
                         .scrollContentBackground(.hidden)
                         .padding(8)
                         .background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.05)))
+                        .accessibilityLabel("Lyrics text editor")
                 }
                 .padding(16)
                 .frame(maxHeight: .infinity)
@@ -99,7 +138,7 @@ public struct TapToTimeEditorView: View {
                                         .frame(width: 44, alignment: .leading)
                                     Text(line)
                                         .font(.system(size: 13.5, weight: isCurrent ? .bold : .regular))
-                                        .foregroundStyle(isCurrent ? .white : (isStamped ? .white.opacity(0.75) : .white.opacity(0.42)))
+                                        .foregroundStyle(isCurrent ? .white : (isStamped ? .white.opacity(0.75) : .white.opacity(0.45)))
                                         .lineLimit(2)
                                     Spacer()
                                 }
@@ -116,8 +155,12 @@ public struct TapToTimeEditorView: View {
                     }
                     .onChange(of: session.nextLineIndex) { _, nextIdx in
                         if nextIdx < session.lines.count {
-                            withAnimation(.easeOut(duration: 0.2)) {
+                            if reduceMotion {
                                 proxy.scrollTo(nextIdx, anchor: .center)
+                            } else {
+                                withAnimation(.easeOut(duration: 0.2)) {
+                                    proxy.scrollTo(nextIdx, anchor: .center)
+                                }
                             }
                         }
                     }
@@ -126,40 +169,97 @@ public struct TapToTimeEditorView: View {
 
             Divider().overlay(.white.opacity(0.1))
 
-            HStack(spacing: 8) {
-                Button(action: onTogglePlayPause) {
-                    Label(isPlaying ? "Pause" : "Play", systemImage: isPlaying ? "pause.fill" : "play.fill")
-                }
-                if !isEditingDraft {
-                    Button("Undo") { session.stepBack() }
-                        .disabled(session.timestamps.isEmpty)
-                    Button("Stamp Line") {
-                        session.stampCurrentLine(at: currentPosition())
+            VStack(spacing: 6) {
+                HStack(spacing: 8) {
+                    Button(action: onTogglePlayPause) {
+                        Label(isPlaying ? "Pause" : "Play", systemImage: isPlaying ? "pause.fill" : "play.fill")
                     }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(session.isComplete)
-                    .keyboardShortcut(.downArrow, modifiers: [])
+                    if let onSeek {
+                        Button {
+                            onSeek(max(0, currentPosition() - 5))
+                        } label: {
+                            Label("-5s", systemImage: "gobackward.5")
+                        }
+                        .help("Rewind 5 seconds")
+                        .accessibilityLabel("Rewind 5 seconds")
+                    }
+                    if !isEditingDraft {
+                        Button("Undo") { session.stepBack() }
+                            .disabled(session.timestamps.isEmpty)
+                            .keyboardShortcut("z", modifiers: .command)
+                            .help("Undo last timestamp (⌘Z)")
+                        if session.isComplete {
+                            Button("Stamp Line") {}
+                                .disabled(true)
+                        } else {
+                            Button("Stamp Line") {
+                                session.stampCurrentLine(at: currentPosition())
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .keyboardShortcut(.downArrow, modifiers: [])
+                            .help("Stamp current line (↓)")
+                        }
+                    }
+                    Spacer()
+                    Button("Export .lrc…") { exportLRC() }
+                        .disabled(session.timestamps.isEmpty)
+                    if session.isComplete && hasActiveTrack && !isEditingDraft {
+                        Button("Save & Apply") {
+                            let timed = session.buildTimedLyrics(trackDuration: trackDuration)
+                            onSave(timed)
+                        }
+                        .buttonStyle(.borderedProminent)
+                    } else {
+                        Button("Save & Apply") {
+                            if session.isComplete {
+                                let timed = session.buildTimedLyrics(trackDuration: trackDuration)
+                                onSave(timed)
+                            } else {
+                                confirmPartialSave = true
+                            }
+                        }
+                        .disabled(session.timestamps.isEmpty || !hasActiveTrack)
+                    }
                 }
-                Spacer()
-                if !statusMessage.isEmpty {
-                    Text(statusMessage)
-                        .font(.caption)
+                HStack {
+                    Text(isEditingDraft ? "One lyric line per row." : "Shortcuts: ↓ Stamp Line · ⌘Z Undo")
+                        .font(.system(size: 11))
                         .foregroundStyle(.secondary)
+                    Spacer()
+                    if !statusMessage.isEmpty {
+                        Text(statusMessage)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
                 }
-                Button("Export .lrc…") { exportLRC() }
-                    .disabled(session.timestamps.isEmpty)
-                Button("Save & Apply") {
-                    let timed = session.buildTimedLyrics(trackDuration: trackDuration)
-                    onSave(timed)
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(session.timestamps.isEmpty)
             }
             .padding(14)
         }
-        .frame(width: 580, height: 480)
+        .frame(width: 600, height: 500)
         .background(Color(red: 0.055, green: 0.055, blue: 0.06))
         .environment(\.colorScheme, .dark)
+        .confirmationDialog("Edit lyrics text?", isPresented: $confirmDiscardStamps, titleVisibility: .visible) {
+            Button("Discard Stamps & Edit", role: .destructive) {
+                rawDraftText = session.lines.joined(separator: "\n")
+                session = TapToTimeSession(lines: session.lines)
+                isEditingDraft = true
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Editing the lyrics text will clear all \(session.timestamps.count) stamped timestamps.")
+        }
+        .confirmationDialog("Save partial lyrics?", isPresented: $confirmPartialSave, titleVisibility: .visible) {
+            Button("Save \(session.timestamps.count) Stamped Lines") {
+                let timed = session.buildTimedLyrics(trackDuration: trackDuration)
+                onSave(timed)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            let omitted = max(0, session.lines.count - session.timestamps.count)
+            Text("\(omitted) unstamped line\(omitted == 1 ? "" : "s") will be omitted from the saved lyrics.")
+        }
     }
 
     private func exportLRC() {

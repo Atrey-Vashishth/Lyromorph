@@ -6,7 +6,7 @@ public enum VisualEmptyStateCopy {
         switch quality {
         case .instrumental: "Instrumental"
         case .unsynced: "Lyrics available without timing"
-        case nil: hasTrack ? "Waiting for lyrics…" : "Play something in Apple Music"
+        case nil: hasTrack ? "Waiting for lyrics…" : "Play something in Apple Music or Spotify"
         default: "Waiting for the next phrase"
         }
     }
@@ -35,8 +35,9 @@ struct VisualEmptyState: View {
                     )
                     .frame(width: 112, height: 112)
                 Circle()
-                    .fill(.ultraThinMaterial)
+                    .fill(Color.black.opacity(0.45))
                     .frame(width: 64, height: 64)
+                    .background(.ultraThinMaterial, in: Circle())
                     .overlay(
                         Circle()
                             .strokeBorder(.white.opacity(0.16), lineWidth: 0.75)

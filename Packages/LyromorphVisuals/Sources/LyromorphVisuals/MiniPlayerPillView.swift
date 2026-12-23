@@ -8,6 +8,7 @@ public struct MiniPlayerPillView: View {
     public let onClose: () -> Void
 
     @State private var isHovered = false
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
 
     public init(
         state: VisualizerFrameState,
@@ -28,71 +29,95 @@ public struct MiniPlayerPillView: View {
                   index < lyrics.lines.count else { return nil }
             return lyrics.lines[index].text
         }
+        let showControls = isHovered || voiceOverEnabled
 
-        HStack(spacing: 10) {
-            Group {
-                if let image = ArtworkImageCache.image(for: state.playback.track) {
-                    Image(nsImage: image)
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
-                } else {
-                    ZStack {
-                        artPalette.primary.swiftUIColor.opacity(0.55)
-                        Image(systemName: "music.note")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(.white)
+        ZStack {
+            HStack(spacing: 10) {
+                Group {
+                    if let image = ArtworkImageCache.image(for: state.playback.track) {
+                        Image(nsImage: image)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                    } else {
+                        ZStack {
+                            artPalette.primary.swiftUIColor.opacity(0.55)
+                            Image(systemName: "music.note")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(.white)
+                        }
                     }
                 }
-            }
-            .frame(width: 32, height: 32)
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(.white.opacity(0.16), lineWidth: 0.75)
-            )
+                .frame(width: 32, height: 32)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(.white.opacity(0.16), lineWidth: 0.75)
+                )
 
-            VStack(alignment: .leading, spacing: 1) {
-                Text(state.playback.track?.title ?? "Nothing Playing")
-                    .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                Text(activeLine ?? state.playback.track?.artist ?? "Lyromorph")
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.68))
-                    .lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            if isHovered {
-                HStack(spacing: 7) {
-                    Button(action: transport.previous) {
-                        Image(systemName: "backward.fill")
-                    }
-                    .accessibilityLabel("Previous track")
-                    Button(action: transport.playPause) {
-                        Image(systemName: state.playback.isPlaying ? "pause.fill" : "play.fill")
-                    }
-                    .accessibilityLabel(state.playback.isPlaying ? "Pause" : "Play")
-                    Button(action: transport.next) {
-                        Image(systemName: "forward.fill")
-                    }
-                    .accessibilityLabel("Next track")
-                    Button(action: onExpand) {
-                        Image(systemName: "arrow.up.left.and.arrow.down.right")
-                    }
-                    .help("Open Lyromorph Player")
-                    .accessibilityLabel("Expand player")
-                    Button(action: onClose) {
-                        Image(systemName: "xmark")
-                    }
-                    .help("Hide Mini-Player")
-                    .accessibilityLabel("Hide Mini-Player")
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(state.playback.track?.title ?? "Nothing Playing")
+                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    Text(activeLine ?? state.playback.track?.artist ?? "Lyromorph")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.72))
+                        .lineLimit(1)
                 }
-                .font(.system(size: 10.5, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.92))
-                .buttonStyle(.plain)
-            } else {
+                .frame(maxWidth: .infinity, alignment: .leading)
+
                 miniSpectrumBars(accent: artPalette.accent.swiftUIColor)
+                    .opacity(showControls ? 0 : 1)
+                    .accessibilityHidden(true)
+            }
+
+            if showControls {
+                HStack(spacing: 4) {
+                    Spacer()
+                    HStack(spacing: 2) {
+                        Button(action: transport.previous) {
+                            Image(systemName: "backward.fill")
+                                .frame(width: 28, height: 28)
+                                .contentShape(Circle())
+                        }
+                        .accessibilityLabel("Previous track")
+                        Button(action: transport.playPause) {
+                            Image(systemName: state.playback.isPlaying ? "pause.fill" : "play.fill")
+                                .frame(width: 28, height: 28)
+                                .contentShape(Circle())
+                        }
+                        .accessibilityLabel(state.playback.isPlaying ? "Pause" : "Play")
+                        Button(action: transport.next) {
+                            Image(systemName: "forward.fill")
+                                .frame(width: 28, height: 28)
+                                .contentShape(Circle())
+                        }
+                        .accessibilityLabel("Next track")
+                        Button(action: onExpand) {
+                            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                .frame(width: 28, height: 28)
+                                .contentShape(Circle())
+                        }
+                        .help("Open Lyromorph Player")
+                        .accessibilityLabel("Expand player")
+                        Button(action: onClose) {
+                            Image(systemName: "xmark")
+                                .frame(width: 28, height: 28)
+                                .contentShape(Circle())
+                        }
+                        .help("Hide Mini-Player")
+                        .accessibilityLabel("Hide Mini-Player")
+                    }
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.95))
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Color.black.opacity(0.86), in: Capsule(style: .continuous))
+                    .overlay(Capsule(style: .continuous).strokeBorder(.white.opacity(0.16), lineWidth: 0.75))
+                }
+                .padding(.trailing, 4)
+                .transition(.opacity)
             }
         }
         .padding(.horizontal, 8)
@@ -100,7 +125,7 @@ public struct MiniPlayerPillView: View {
         .background(
             ZStack {
                 Capsule(style: .continuous).fill(.ultraThinMaterial)
-                Capsule(style: .continuous).fill(Color(red: 0.04, green: 0.04, blue: 0.045).opacity(0.78))
+                Capsule(style: .continuous).fill(Color(red: 0.04, green: 0.04, blue: 0.045).opacity(0.82))
             }
         )
         .overlay(

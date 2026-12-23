@@ -86,7 +86,39 @@ final class AtelierFeaturesIntegrationTests: XCTestCase {
         XCTAssertEqual(model.sleepTimerMode, .off)
         XCTAssertFalse(model.handleDeepLink(URL(string: "lyromorph://unknown")!))
 
+        // lyromorph://lyrics switches lyrics request ID instead of opening version picker
+        let lyricsReqBefore = model.openLyricsRequestID
+        XCTAssertTrue(model.handleDeepLink(URL(string: "lyromorph://lyrics")!))
+        XCTAssertEqual(model.openLyricsRequestID, lyricsReqBefore + 1)
+        XCTAssertFalse(model.showingLyricsVersionPicker)
+
+        // Global selectedTheme propagates to displayConfiguration while preserving independent secondary overrides
+        let d1 = DisplayDescriptor(id: "d1", name: "Built-in", isMain: true, isBuiltIn: true, frameWidth: 1_512, frameHeight: 982)
+        let d2 = DisplayDescriptor(id: "d2", name: "External", isMain: false, isBuiltIn: false, frameWidth: 2_560, frameHeight: 1_440)
+        model.displays.displayProvider = { [d1, d2] }
+        model.setDisplayEnabled(true, for: "d2")
+        model.setDisplayTheme(.styleGlide, for: "d2")
+        model.settings.selectedTheme = .styleVisual
+        XCTAssertEqual(model.resolvedDisplayConfiguration().mirroredAssignment.theme, .styleVisual)
+        XCTAssertEqual(model.resolvedDisplayConfiguration().independentAssignments["d1"]?.theme, .styleVisual)
+        XCTAssertEqual(model.resolvedDisplayConfiguration().independentAssignments["d2"]?.theme, .styleGlide)
+
+        // Idempotent PlayerPresentationState mode selection
+        var presentation = PlayerPresentationState(mode: .card)
+        presentation.showImmersive()
+        XCTAssertEqual(presentation.mode, .immersive)
+        presentation.showImmersive()
+        XCTAssertEqual(presentation.mode, .immersive)
+        presentation.showLyrics()
+        XCTAssertEqual(presentation.mode, .lyrics)
+        presentation.showLyrics()
+        XCTAssertEqual(presentation.mode, .lyrics)
+
+        // stop() tears down loops even if overlays remain enabled
+        model.settings.floatingLyrics.isEnabled = true
         await model.stop()
+        XCTAssertFalse(model.needsFrameLoop)
+        XCTAssertFalse(model.needsAudioCapture)
         model.controlWindow.window?.close()
     }
 }

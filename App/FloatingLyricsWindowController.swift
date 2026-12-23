@@ -5,8 +5,14 @@ import LyromorphVisuals
 
 @MainActor
 final class FloatingLyricsWindowController: NSObject, NSWindowDelegate {
+    private static let shadowMargin: CGFloat = 20
+    private static let contentSize = NSSize(width: 680, height: 110)
+
     private weak var model: AppModel?
     private(set) var panel: NSPanel?
+    private var isPositioning = false
+    private var isSavingFromDrag = false
+    private var dragPersistTask: Task<Void, Never>?
 
     init(model: AppModel) {
         self.model = model
@@ -21,17 +27,28 @@ final class FloatingLyricsWindowController: NSObject, NSWindowDelegate {
         }
     }
 
+    func repositionForScreenChange(config: FloatingLyricsConfig) {
+        guard let panel, config.isEnabled else { return }
+        position(panel, config: config)
+    }
+
     func show(config: FloatingLyricsConfig) {
         guard let model else { return }
         if let panel {
             panel.ignoresMouseEvents = config.clickThrough
             panel.isMovableByWindowBackground = !config.clickThrough
-            position(panel, config: config)
+            if !isSavingFromDrag {
+                position(panel, config: config)
+            }
             panel.orderFrontRegardless()
             return
         }
+        let panelSize = NSSize(
+            width: Self.contentSize.width + Self.shadowMargin * 2,
+            height: Self.contentSize.height + Self.shadowMargin * 2
+        )
         let panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 680, height: 110),
+            contentRect: NSRect(origin: .zero, size: panelSize),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -39,6 +56,7 @@ final class FloatingLyricsWindowController: NSObject, NSWindowDelegate {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
+        panel.appearance = NSAppearance(named: .darkAqua)
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.ignoresMouseEvents = config.clickThrough
@@ -52,41 +70,60 @@ final class FloatingLyricsWindowController: NSObject, NSWindowDelegate {
     }
 
     func hide() {
+        dragPersistTask?.cancel()
+        dragPersistTask = nil
         panel?.orderOut(nil)
         panel?.close()
         panel = nil
     }
 
     func windowDidMove(_ notification: Notification) {
-        guard let moving = notification.object as? NSPanel, moving === panel,
+        guard !isPositioning,
+              let moving = notification.object as? NSPanel, moving === panel,
               let model,
               !model.settings.floatingLyrics.clickThrough else { return }
         let origin = moving.frame.origin
-        model.settings.floatingLyrics.position = .custom
-        model.settings.floatingLyrics.customOriginX = Double(origin.x)
-        model.settings.floatingLyrics.customOriginY = Double(origin.y)
+        dragPersistTask?.cancel()
+        dragPersistTask = Task { @MainActor [weak self, weak model] in
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled, let self, let model else { return }
+            self.isSavingFromDrag = true
+            var updated = model.settings.floatingLyrics
+            updated.position = .custom
+            updated.customOriginX = Double(origin.x)
+            updated.customOriginY = Double(origin.y)
+            model.settings.floatingLyrics = updated
+            self.isSavingFromDrag = false
+        }
     }
 
     private func position(_ panel: NSPanel, config: FloatingLyricsConfig) {
-        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
-        let visible = screen.visibleFrame
+        guard let fallbackScreen = NSScreen.main ?? NSScreen.screens.first else { return }
         let size = panel.frame.size
         let origin: NSPoint
         switch config.position {
         case .bottom:
-            origin = NSPoint(x: visible.midX - size.width * 0.5, y: visible.minY + 28)
+            let visible = fallbackScreen.visibleFrame
+            origin = NSPoint(x: visible.midX - size.width * 0.5, y: visible.minY + 8)
         case .top:
-            origin = NSPoint(x: visible.midX - size.width * 0.5, y: visible.maxY - size.height - 16)
+            let visible = fallbackScreen.visibleFrame
+            origin = NSPoint(x: visible.midX - size.width * 0.5, y: visible.maxY - size.height + 4)
         case .custom:
             if let cx = config.customOriginX, let cy = config.customOriginY {
-                let clampedX = min(max(visible.minX, CGFloat(cx)), max(visible.minX, visible.maxX - size.width))
-                let clampedY = min(max(visible.minY, CGFloat(cy)), max(visible.minY, visible.maxY - size.height))
+                let targetPoint = NSPoint(x: CGFloat(cx) + size.width * 0.5, y: CGFloat(cy) + size.height * 0.5)
+                let matchingScreen = NSScreen.screens.first(where: { $0.frame.contains(targetPoint) }) ?? fallbackScreen
+                let visible = matchingScreen.visibleFrame
+                let clampedX = min(max(visible.minX - Self.shadowMargin, CGFloat(cx)), max(visible.minX - Self.shadowMargin, visible.maxX - size.width + Self.shadowMargin))
+                let clampedY = min(max(visible.minY - Self.shadowMargin, CGFloat(cy)), max(visible.minY - Self.shadowMargin, visible.maxY - size.height + Self.shadowMargin))
                 origin = NSPoint(x: clampedX, y: clampedY)
             } else {
-                origin = NSPoint(x: visible.midX - size.width * 0.5, y: visible.minY + 28)
+                let visible = fallbackScreen.visibleFrame
+                origin = NSPoint(x: visible.midX - size.width * 0.5, y: visible.minY + 8)
             }
         }
+        isPositioning = true
         panel.setFrameOrigin(origin)
+        isPositioning = false
     }
 }
 
@@ -107,5 +144,8 @@ private struct FloatingLyricsHostView: View {
             }
         )
         .frame(width: 680, height: 110, alignment: .center)
+        .padding(20)
+        .environment(\.colorScheme, .dark)
+        .modifier(ConditionalLyricTranslationModifier(model: model, isEnabled: !model.isPlayerWindowVisible))
     }
 }

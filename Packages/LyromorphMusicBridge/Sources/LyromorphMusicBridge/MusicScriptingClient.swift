@@ -52,9 +52,36 @@ public extension MusicScripting {
     }
 }
 
+internal final class ScriptingErrorDelegate: NSObject, SBApplicationDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private var capturedError: Error?
+
+    func reset() {
+        lock.lock()
+        capturedError = nil
+        lock.unlock()
+    }
+
+    func takeError() -> Error? {
+        lock.lock()
+        defer { lock.unlock() }
+        let error = capturedError
+        capturedError = nil
+        return error
+    }
+
+    func eventDidFail(_ event: UnsafePointer<AppleEvent>, withError error: Error) -> Any? {
+        lock.lock()
+        capturedError = error
+        lock.unlock()
+        return nil
+    }
+}
+
 public actor MusicScriptingClient: MusicScripting {
     public static let musicBundleIdentifier = "com.apple.Music"
 
+    private let errorDelegate = ScriptingErrorDelegate()
     private var cachedArtwork: [String: Data] = [:]
     private var artworkLRU: [String] = []
     private let artworkCacheLimit = 25
@@ -113,12 +140,21 @@ public actor MusicScriptingClient: MusicScripting {
         try withPermission {
             let app = try runningApplication()
             guard let object = app.value(forKey: "currentTrack") as? SBObject else { return nil }
-            let id = string(object.value(forKey: "persistentID")) ?? UUID().uuidString
+            let rawID = string(object.value(forKey: "persistentID"))?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let rawTitle = string(object.value(forKey: "name"))?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let hasID = rawID.map { !$0.isEmpty } ?? false
+            let hasTitle = rawTitle.map { !$0.isEmpty } ?? false
+            guard hasID || hasTitle else { return nil }
+
+            let title = hasTitle ? rawTitle! : "Unknown Track"
+            let artist = string(object.value(forKey: "artist"))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "Unknown Artist"
+            let album = string(object.value(forKey: "album"))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "Unknown Album"
+            let id = hasID ? rawID! : "fallback:\(title)|\(artist)|\(album)"
             var track = TrackMetadata(
                 persistentID: id,
-                title: string(object.value(forKey: "name")) ?? "Unknown Track",
-                artist: string(object.value(forKey: "artist")) ?? "Unknown Artist",
-                album: string(object.value(forKey: "album")) ?? "Unknown Album",
+                title: title,
+                artist: artist.isEmpty ? "Unknown Artist" : artist,
+                album: album.isEmpty ? "Unknown Album" : album,
                 duration: number(object.value(forKey: "duration")) ?? 0,
                 artworkData: cachedArtwork[id],
                 isFavorited: boolean(object.value(forKey: "favorited"))
@@ -137,19 +173,19 @@ public actor MusicScriptingClient: MusicScripting {
 
     public func playPause() async throws {
         try withPermission {
-            _ = try runningApplication().perform(Selector(("playpause")))
+            _ = try runningApplication().perform(NSSelectorFromString("playpause"))
         }
     }
 
     public func nextTrack() async throws {
         try withPermission {
-            _ = try runningApplication().perform(Selector(("nextTrack")))
+            _ = try runningApplication().perform(NSSelectorFromString("nextTrack"))
         }
     }
 
     public func previousTrack() async throws {
         try withPermission {
-            _ = try runningApplication().perform(Selector(("previousTrack")))
+            _ = try runningApplication().perform(NSSelectorFromString("previousTrack"))
         }
     }
 
@@ -189,7 +225,7 @@ public actor MusicScriptingClient: MusicScripting {
 
     public func pause() async throws {
         try withPermission {
-            _ = try runningApplication().perform(Selector(("pause")))
+            _ = try runningApplication().perform(NSSelectorFromString("pause"))
         }
     }
 
@@ -200,12 +236,18 @@ public actor MusicScriptingClient: MusicScripting {
         guard let app = SBApplication(bundleIdentifier: Self.musicBundleIdentifier) else {
             throw MusicBridgeError.unavailable
         }
+        app.delegate = errorDelegate
         return app
     }
 
     private func withPermission<T>(_ operation: () throws -> T) throws -> T {
+        errorDelegate.reset()
         do {
             let result = try operation()
+            if let error = errorDelegate.takeError() as NSError?, error.code == -1743 {
+                lastPermissionStatus = .denied
+                throw MusicBridgeError.automationDenied
+            }
             lastPermissionStatus = .granted
             return result
         } catch let error as NSError where error.code == -1743 {

@@ -79,6 +79,25 @@ struct AtelierFeaturesTests {
         let lrc = session.exportLRC()
         #expect(lrc.contains("[00:12.34]First line"))
         #expect(lrc.contains("[00:15.50]Second line"))
+
+        // Verify hundredths carry across second/minute boundaries (59.996 -> 01:00.00, not 00:59.00)
+        var boundary = TapToTimeSession(lines: ["Carry"])
+        let carryOK = boundary.stampCurrentLine(at: 59.996)
+        #expect(carryOK)
+        #expect(boundary.exportLRC() == "[01:00.00]Carry")
+    }
+
+    @Test("MiniPlayerConfig persists custom origin and decodes legacy JSON safely")
+    func miniPlayerConfigCustomOrigin() throws {
+        let config = MiniPlayerConfig(isEnabled: true, pinBesideNotch: false, floatPlayerWindowOnTop: true, customOriginX: 120.5, customOriginY: 340.25)
+        let data = try JSONEncoder().encode(config)
+        let decoded = try JSONDecoder().decode(MiniPlayerConfig.self, from: data)
+        #expect(decoded == config)
+
+        let legacy = try JSONDecoder().decode(MiniPlayerConfig.self, from: Data(#"{"isEnabled":true}"#.utf8))
+        #expect(legacy.isEnabled == true)
+        #expect(legacy.customOriginX == nil)
+        #expect(legacy.customOriginY == nil)
     }
 
     @Test("SleepTimerPolicy computes gentle 15s fade factor and remaining formatting")

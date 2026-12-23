@@ -1,5 +1,7 @@
+import AppKit
 import Foundation
 import LyromorphCore
+import QuartzCore
 
 public actor MultiSourceMusicScripting: MusicScripting {
     private enum SourceKind: Sendable {
@@ -7,10 +9,13 @@ public actor MultiSourceMusicScripting: MusicScripting {
         case spotify
     }
 
+    private static let resolutionCacheTTL: TimeInterval = 0.15
+
     private let appleMusic: any MusicScripting
     private let spotify: any MusicScripting
     private var preference: PlaybackSourcePreference
     private var lastActive: SourceKind = .appleMusic
+    private var cachedResolution: (kind: SourceKind, at: TimeInterval)?
 
     public init(
         appleMusic: any MusicScripting = MusicScriptingClient(),
@@ -24,6 +29,7 @@ public actor MultiSourceMusicScripting: MusicScripting {
 
     public func setPreference(_ preference: PlaybackSourcePreference) {
         self.preference = preference
+        self.cachedResolution = nil
     }
 
     public func permissionStatus() async -> PermissionStatus {
@@ -51,9 +57,18 @@ public actor MultiSourceMusicScripting: MusicScripting {
             return await spotify.requestPermission()
         case .auto:
             let apple = await appleMusic.requestPermission()
-            if apple == .granted { return .granted }
-            let spot = await spotify.requestPermission()
-            return spot == .granted ? .granted : apple
+            let spotifyRunning = !NSRunningApplication.runningApplications(
+                withBundleIdentifier: SpotifyScriptingClient.spotifyBundleIdentifier
+            ).isEmpty
+            if spotifyRunning || apple != .granted {
+                let spotStatus = await spotify.permissionStatus()
+                if spotStatus == .notDetermined || apple != .granted {
+                    let spot = await spotify.requestPermission()
+                    if apple == .granted || spot == .granted { return .granted }
+                    return apple
+                }
+            }
+            return apple
         }
     }
 
@@ -133,24 +148,33 @@ public actor MultiSourceMusicScripting: MusicScripting {
             lastActive = .spotify
             return .spotify
         case .auto:
+            let now = CACurrentMediaTime()
+            if let cached = cachedResolution, (now - cached.at) < Self.resolutionCacheTTL {
+                return cached.kind
+            }
             let appleState = await safeState(for: appleMusic)
             if appleState == .playing {
                 lastActive = .appleMusic
+                cachedResolution = (.appleMusic, now)
                 return .appleMusic
             }
             let spotifyState = await safeState(for: spotify)
             if spotifyState == .playing {
                 lastActive = .spotify
+                cachedResolution = (.spotify, now)
                 return .spotify
             }
             if appleState == .paused && spotifyState != .paused {
                 lastActive = .appleMusic
+                cachedResolution = (.appleMusic, now)
                 return .appleMusic
             }
             if spotifyState == .paused && appleState != .paused {
                 lastActive = .spotify
+                cachedResolution = (.spotify, now)
                 return .spotify
             }
+            cachedResolution = (lastActive, now)
             return lastActive
         }
     }

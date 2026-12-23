@@ -365,9 +365,10 @@ public struct TapToTimeSession: Equatable, Sendable {
         guard count > 0 else { return "" }
         return (0..<count).map { idx in
             let t = max(0, timestamps[idx])
-            let mins = Int(t) / 60
-            let secs = Int(t) % 60
-            let hundredths = Int(((t - floor(t)) * 100.0).rounded()) % 100
+            let totalHundredths = Int((t * 100.0).rounded())
+            let mins = totalHundredths / 6_000
+            let secs = (totalHundredths / 100) % 60
+            let hundredths = totalHundredths % 100
             return String(format: "[%02d:%02d.%02d]%@", mins, secs, hundredths, lines[idx])
         }.joined(separator: "\n")
     }

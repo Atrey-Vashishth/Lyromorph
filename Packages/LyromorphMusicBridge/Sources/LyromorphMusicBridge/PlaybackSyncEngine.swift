@@ -140,6 +140,11 @@ public actor PlaybackSyncEngine: PlaybackSource {
         let startRevision = revision
         do {
             let playerState = try await scripting.playerState()
+            if playerState == .stopped {
+                guard latestRefreshID == requestID, revision == startRevision else { return }
+                reanchor(track: nil, state: .stopped, position: 0)
+                return
+            }
             let currentTrack = try await scripting.currentTrack()
             let requestedAt = clock.now()
             let position = try await scripting.playerPosition()

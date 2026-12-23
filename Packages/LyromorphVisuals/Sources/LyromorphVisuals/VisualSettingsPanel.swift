@@ -3,17 +3,21 @@ import LyromorphCore
 
 public struct VisualSettingsPanel: View {
     @Binding public var settings: AppSettings
+    public var embeddedInSettings: Bool
     public var onTestLyrics: @Sendable () -> Void
     public var onAdvancedSettings: @Sendable () -> Void
 
     @State private var selectedColorRole: ColorOverrideRole = .lyricText
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(
         settings: Binding<AppSettings>,
+        embeddedInSettings: Bool = false,
         onTestLyrics: @escaping @Sendable () -> Void,
         onAdvancedSettings: @escaping @Sendable () -> Void
     ) {
         self._settings = settings
+        self.embeddedInSettings = embeddedInSettings
         self.onTestLyrics = onTestLyrics
         self.onAdvancedSettings = onAdvancedSettings
     }
@@ -32,17 +36,25 @@ public struct VisualSettingsPanel: View {
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                header
+                if !embeddedInSettings {
+                    header
+                }
                 sectionCard { typographySection }
                 sectionCard { colorsSection }
                 sectionCard { displayTogglesSection }
                 sectionCard { EdgeGlowControlsView(config: $settings.edgeGlow) }
-                footerActions
+                if !embeddedInSettings {
+                    footerActions
+                }
             }
-            .padding(16)
+            .padding(embeddedInSettings ? 8 : 16)
         }
-        .frame(minWidth: 332, idealWidth: 364, maxWidth: 420)
-        .background(.regularMaterial)
+        .frame(
+            minWidth: embeddedInSettings ? nil : 332,
+            idealWidth: embeddedInSettings ? nil : 364,
+            maxWidth: embeddedInSettings ? .infinity : 420
+        )
+        .background(embeddedInSettings ? AnyShapeStyle(Color.clear) : AnyShapeStyle(.regularMaterial))
     }
 
     private func sectionCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
@@ -162,6 +174,11 @@ public struct VisualSettingsPanel: View {
                 label: selectedColorRole.title
             )
             .opacity(settings.autoSyncColors ? 0.78 : 1)
+            if settings.autoSyncColors {
+                Text("Dragging the wheel switches Auto Sync off and saves a custom color.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 
@@ -184,6 +201,12 @@ public struct VisualSettingsPanel: View {
             .accessibilityLabel("Background mode")
             Toggle("Show Clock", isOn: $settings.showsClock)
             Toggle("Pause Ambient Motion", isOn: $settings.ambientMotionPaused)
+                .disabled(reduceMotion)
+            if reduceMotion {
+                Text("Ambient motion is paused by macOS Reduce Motion settings.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 

@@ -4,6 +4,19 @@ import LyromorphCore
 import Translation
 #endif
 
+struct ConditionalLyricTranslationModifier: ViewModifier {
+    let model: AppModel
+    let isEnabled: Bool
+
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content.modifier(LyricTranslationModifier(model: model))
+        } else {
+            content
+        }
+    }
+}
+
 struct LyricTranslationModifier: ViewModifier {
     let model: AppModel
 
@@ -19,7 +32,7 @@ struct LyricTranslationModifier: ViewModifier {
               lyrics.quality != .instrumental else {
             return ""
         }
-        return "\(trackID)|\(model.settings.translationTargetLanguage)|\(lyrics.providerID)|\(lyrics.lines.count)"
+        return "\(trackID)|\(model.settings.translationTargetLanguage)|\(lyrics.providerID)|\(lyrics.lines.count)|\(model.lyricsContentRevision)"
     }
 
     func body(content: Content) -> some View {

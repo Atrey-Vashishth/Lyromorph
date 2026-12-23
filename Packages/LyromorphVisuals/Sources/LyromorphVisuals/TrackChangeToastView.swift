@@ -35,9 +35,9 @@ public struct TrackChangeToastView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("NOW PLAYING")
-                    .font(.system(size: 9, weight: .bold, design: .rounded))
-                    .tracking(0.8)
-                    .foregroundStyle(palette.highlight.swiftUIColor.opacity(0.9))
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .tracking(0.6)
+                    .foregroundStyle(palette.highlight.swiftUIColor.opacity(0.95))
                 Text(track.title)
                     .font(.system(size: 13.5, weight: .bold, design: .rounded))
                     .foregroundStyle(.white)

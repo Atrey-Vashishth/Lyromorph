@@ -76,7 +76,7 @@ public struct MinimalCanvasThemeView: VisualizerTheme {
                     Text(state.playback.track?.title ?? "Nothing Playing")
                         .font(.system(size: 27, weight: .bold, design: .rounded))
                         .lineLimit(1)
-                    Text(state.playback.track?.artist ?? "Open Apple Music to begin")
+                    Text(state.playback.track?.artist ?? "Open Apple Music or Spotify to begin")
                         .font(.system(size: 16, weight: .medium))
                         .foregroundStyle(.white.opacity(0.65))
                         .lineLimit(1)
@@ -240,8 +240,14 @@ public struct MinimalCanvasThemeView: VisualizerTheme {
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 18)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 24).stroke(.white.opacity(0.12)))
+        .background(
+            ZStack {
+                RoundedRectangle(cornerRadius: 24, style: .continuous).fill(.ultraThinMaterial)
+                RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color.black.opacity(0.45))
+            }
+        )
+        .overlay(RoundedRectangle(cornerRadius: 24).stroke(.white.opacity(0.14)))
+        .environment(\.colorScheme, .dark)
         .onChange(of: focusedControl) { _, control in
             if control != nil { revealControls() }
         }

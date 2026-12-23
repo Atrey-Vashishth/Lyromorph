@@ -9,6 +9,9 @@ public struct VisualizerStageView: View {
     public var isActive: Bool
     public var motionPaused: Bool
     public var displayMode: DisplayMode
+    public var showsDedicatedControls: Bool
+    public var diagnosticsTopPadding: CGFloat
+    public var diagnosticsAlignment: Alignment
     public var onDisplayModeSelected: @Sendable (DisplayMode) -> Void
     public var onThemeSelected: @Sendable (VisualizerThemeKind) -> Void
     public var onToggleClock: @Sendable () -> Void
@@ -24,6 +27,9 @@ public struct VisualizerStageView: View {
         isActive: Bool = true,
         motionPaused: Bool = false,
         displayMode: DisplayMode = .single,
+        showsDedicatedControls: Bool = true,
+        diagnosticsTopPadding: CGFloat = 16,
+        diagnosticsAlignment: Alignment = .topLeading,
         onDisplayModeSelected: @escaping @Sendable (DisplayMode) -> Void = { _ in },
         onThemeSelected: @escaping @Sendable (VisualizerThemeKind) -> Void = { _ in },
         onToggleClock: @escaping @Sendable () -> Void = {},
@@ -37,6 +43,9 @@ public struct VisualizerStageView: View {
         self.isActive = isActive
         self.motionPaused = motionPaused
         self.displayMode = displayMode
+        self.showsDedicatedControls = showsDedicatedControls
+        self.diagnosticsTopPadding = diagnosticsTopPadding
+        self.diagnosticsAlignment = diagnosticsAlignment
         self.onDisplayModeSelected = onDisplayModeSelected
         self.onThemeSelected = onThemeSelected
         self.onToggleClock = onToggleClock
@@ -60,7 +69,7 @@ public struct VisualizerStageView: View {
                 .ignoresSafeArea()
             themeView
                 .transition(.opacity)
-            if DedicatedControlsPolicy.usesSharedOverlay(for: theme) {
+            if showsDedicatedControls && DedicatedControlsPolicy.usesSharedOverlay(for: theme) {
                 DedicatedControlsOverlay(
                     displayMode: displayMode,
                     activeTheme: theme,
@@ -106,17 +115,27 @@ public struct VisualizerStageView: View {
                             .strokeBorder(.white.opacity(0.14), lineWidth: 1)
                     )
                     .padding(.horizontal, 24)
-                    .padding(.bottom, max(24.0, CGFloat(effectiveState.safeArea.bottom) + 20.0))
+                    .padding(
+                        .bottom,
+                        (showsDedicatedControls && DedicatedControlsPolicy.usesSharedOverlay(for: theme))
+                            ? max(82.0, CGFloat(effectiveState.safeArea.bottom) + 74.0)
+                            : max(24.0, CGFloat(effectiveState.safeArea.bottom) + 20.0)
+                    )
                 }
                 .allowsHitTesting(false)
             }
             if effectiveState.showDiagnosticsHUD, let diagnostics = effectiveState.diagnostics {
                 VStack {
                     HStack {
+                        if diagnosticsAlignment == .topTrailing {
+                            Spacer()
+                        }
                         DiagnosticsOverlayView(snapshot: diagnostics)
-                            .padding(.top, max(16.0, CGFloat(effectiveState.safeArea.top) + 12.0))
-                            .padding(.leading, 16)
-                        Spacer()
+                            .padding(.top, max(diagnosticsTopPadding, CGFloat(effectiveState.safeArea.top) + 12.0))
+                            .padding(.horizontal, 16)
+                        if diagnosticsAlignment != .topTrailing {
+                            Spacer()
+                        }
                     }
                     Spacer()
                 }
@@ -126,6 +145,7 @@ public struct VisualizerStageView: View {
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
         }
+        .environment(\.colorScheme, .dark)
         .animation(effectiveState.allowsAmbientMotion ? .easeInOut(duration: 0.45) : nil, value: theme)
     }
 

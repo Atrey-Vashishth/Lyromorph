@@ -83,9 +83,9 @@ final class AppModel {
                 syncLiveActivity()
             }
             if oldValue.desktopWallpaper != settings.desktopWallpaper {
-                if hasStarted || settings.desktopWallpaper.isEnabled {
+                if hasStarted && settings.desktopWallpaper.isEnabled && !hadHiddenForPause {
                     desktopWallpaperWindow.sync(with: settings.desktopWallpaper, isPlaying: isPlaying)
-                } else {
+                } else if !settings.desktopWallpaper.isEnabled || !hasStarted {
                     desktopWallpaperWindow.hideAll()
                 }
             }
@@ -97,32 +97,71 @@ final class AppModel {
                 )
             }
             if oldValue.floatingLyrics != settings.floatingLyrics {
-                if hasStarted || settings.floatingLyrics.isEnabled {
-                    floatingLyricsWindow.sync(with: settings.floatingLyrics)
-                } else {
+                if !settings.floatingLyrics.isEnabled || !hasStarted {
                     floatingLyricsWindow.hide()
+                } else if !hadHiddenForPause {
+                    floatingLyricsWindow.sync(with: settings.floatingLyrics)
                 }
             }
             if oldValue.miniPlayer != settings.miniPlayer {
                 if oldValue.miniPlayer.floatPlayerWindowOnTop != settings.miniPlayer.floatPlayerWindowOnTop {
                     controlWindow.setFloatOnTop(settings.miniPlayer.floatPlayerWindowOnTop)
                 }
-                if hasStarted || settings.miniPlayer.isEnabled {
-                    miniPlayerWindow.sync(with: settings.miniPlayer)
-                } else {
+                if !settings.miniPlayer.isEnabled || !hasStarted {
                     miniPlayerWindow.hide()
+                } else if !hadHiddenForPause && (oldValue.miniPlayer.isEnabled != settings.miniPlayer.isEnabled || oldValue.miniPlayer.pinBesideNotch != settings.miniPlayer.pinBesideNotch) {
+                    miniPlayerWindow.sync(with: settings.miniPlayer)
                 }
+            }
+            if oldValue.autoHideWhenPausedSeconds != settings.autoHideWhenPausedSeconds,
+               settings.autoHideWhenPausedSeconds == 0,
+               hadHiddenForPause {
+                restoreOverlaysAfterPause()
+            }
+            if !isUpdatingDisplayAssignment,
+               (oldValue.selectedTheme != settings.selectedTheme || oldValue.backgroundMode != settings.backgroundMode),
+               var config = settings.displayConfiguration {
+                let mainID = displays.connectedDisplays().first(where: \.isMain)?.id
+                config.mirroredAssignment.theme = settings.selectedTheme
+                config.mirroredAssignment.backgroundMode = settings.backgroundMode
+                for (id, var assignment) in config.independentAssignments {
+                    var changed = false
+                    if oldValue.selectedTheme != settings.selectedTheme,
+                       (id == mainID || assignment.theme == oldValue.selectedTheme) {
+                        assignment.theme = settings.selectedTheme
+                        changed = true
+                    }
+                    if oldValue.backgroundMode != settings.backgroundMode,
+                       (id == mainID || assignment.backgroundMode == oldValue.backgroundMode) {
+                        assignment.backgroundMode = settings.backgroundMode
+                        changed = true
+                    }
+                    if changed {
+                        config.independentAssignments[id] = assignment
+                    }
+                }
+                isUpdatingDisplayAssignment = true
+                settings.displayConfiguration = config
+                isUpdatingDisplayAssignment = false
             }
             if oldValue.playbackSource != settings.playbackSource, let multi = multiSourceScripting {
                 let pref = settings.playbackSource
-                Task { await multi.setPreference(pref) }
+                Task { [weak self] in
+                    await multi.setPreference(pref)
+                    guard let self else { return }
+                    self.automationPermission = await self.musicCoordinator.automationPermission()
+                    await self.musicCoordinator.engine.refresh()
+                }
             }
-            if oldValue.launchAtLogin != settings.launchAtLogin {
+            if !isReconcilingLaunchAtLogin, oldValue.launchAtLogin != settings.launchAtLogin {
                 do {
                     try launchAtLoginManager.setEnabled(settings.launchAtLogin)
                     launchAtLoginError = nil
                 } catch {
                     launchAtLoginError = error.localizedDescription
+                    isReconcilingLaunchAtLogin = true
+                    settings.launchAtLogin = oldValue.launchAtLogin
+                    isReconcilingLaunchAtLogin = false
                 }
             }
             if oldValue.showLyricTranslation != settings.showLyricTranslation, !settings.showLyricTranslation {
@@ -172,6 +211,9 @@ final class AppModel {
     var translationStatus = ""
     var launchAtLoginError: String?
     var importLyricsStatus = ""
+    var importLyricsIsError = false
+    private(set) var openLyricsRequestID = 0
+    private(set) var lyricsContentRevision = 0
     private(set) var currentLyricTimingOffset: TimeInterval = 0
     private(set) var deliveredFPS: Double = 0
     private(set) var testLyricsRequestID = 0
@@ -187,7 +229,12 @@ final class AppModel {
     @ObservationIgnored private var artworkRetryTask: Task<Void, Never>?
     @ObservationIgnored private var terminateObserver: (any NSObjectProtocol)?
     @ObservationIgnored private var hadActiveDedicatedBeforeVisibilityHide = false
+    @ObservationIgnored private var hadActiveDedicatedBeforePauseHide = false
     @ObservationIgnored private var hadHiddenForPause = false
+    @ObservationIgnored private var isUpdatingDisplayAssignment = false
+    @ObservationIgnored private var isReconcilingLaunchAtLogin = false
+    @ObservationIgnored private var lastWaveformUpdateAt: TimeInterval = 0
+    @ObservationIgnored private var lastKnownPosition: TimeInterval = 0
     @ObservationIgnored private var pausedSince: TimeInterval?
     @ObservationIgnored private var vibeSelector = VibeThemeSelector()
     @ObservationIgnored private var bpmEstimator = BPMEstimator()
@@ -202,6 +249,7 @@ final class AppModel {
     @ObservationIgnored private var paletteAnimation: PaletteInterpolator?
     @ObservationIgnored private var credentialOperations = LatestOperation()
     @ObservationIgnored private var favoriteOperations = LatestOperation()
+    @ObservationIgnored private var offsetOperations = LatestOperation()
     @ObservationIgnored private var lastRawAudioSnapshot: AudioEnergySnapshot = .zero
     @ObservationIgnored private var pendingAudioSnapshot: AudioEnergySnapshot?
     @ObservationIgnored private var cachedShiftedLyrics: (source: TimedTrackLyrics?, offset: TimeInterval, result: TimedTrackLyrics?) = (nil, 0, nil)
@@ -282,6 +330,13 @@ final class AppModel {
         )
         let completedOnboarding = defaults.bool(forKey: "hasCompletedOnboarding") || (legacyDefaults?.bool(forKey: "hasCompletedOnboarding") ?? false)
         self.showingOnboarding = !completedOnboarding
+        if !isRunningTests {
+            let handler = DeepLinkEventHandler { [weak self] url in
+                _ = self?.handleDeepLink(url)
+            }
+            handler.register()
+            self.deepLinkHandler = handler
+        }
         rebuildProviders()
     }
 
@@ -303,6 +358,17 @@ final class AppModel {
         globalShortcut.update(shortcut: settings.globalShortcut) { [weak self] in
             self?.toggleDedicatedDisplay()
         }
+        themeRotationEngine.reset(
+            currentTheme: settings.selectedTheme,
+            config: settings.themeRotation,
+            now: CACurrentMediaTime()
+        )
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil,
+           settings.launchAtLogin != launchAtLoginManager.isEnabled {
+            isReconcilingLaunchAtLogin = true
+            settings.launchAtLogin = launchAtLoginManager.isEnabled
+            isReconcilingLaunchAtLogin = false
+        }
         idleScreensaver.start()
         if terminateObserver == nil {
             terminateObserver = NotificationCenter.default.addObserver(
@@ -311,9 +377,15 @@ final class AppModel {
                 queue: nil
             ) { [weak self] _ in
                 if Thread.isMainThread {
-                    MainActor.assumeIsolated { self?.displaySleep.stop() }
+                    MainActor.assumeIsolated {
+                        self?.displaySleep.stop()
+                        self?.restoreVolumeOnTeardown()
+                    }
                 } else {
-                    Task { @MainActor in self?.displaySleep.stop() }
+                    Task { @MainActor in
+                        self?.displaySleep.stop()
+                        self?.restoreVolumeOnTeardown()
+                    }
                 }
             }
         }
@@ -326,32 +398,35 @@ final class AppModel {
         if settings.desktopWallpaper.isEnabled {
             desktopWallpaperWindow.sync(with: settings.desktopWallpaper, isPlaying: isPlaying)
         }
-        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil, deepLinkHandler == nil {
-            let handler = DeepLinkEventHandler { [weak self] url in
-                _ = self?.handleDeepLink(url)
-            }
-            handler.register()
-            deepLinkHandler = handler
-        }
         setVisible(false)
     }
 
     func stop() async {
         guard hasStarted else { return }
         hasStarted = false
+        restoreVolumeOnTeardown()
         artworkRetryTask?.cancel()
         artworkRetryTask = nil
         sleepTimerTask?.cancel()
         sleepTimerTask = nil
+        sleepTimerMode = .off
+        sleepTimerTargetTime = nil
+        sleepTimerRemainingSeconds = nil
+        lastAppliedFadeVolume = nil
+        frameTask?.cancel()
+        frameTask = nil
+        pendingAudioSnapshot = nil
+        lastFrameTickAt = nil
+        deliveredFPS = 0
+        hadHiddenForPause = false
+        hadActiveDedicatedBeforePauseHide = false
         isVisible = false
         isPlayerWindowVisible = false
         floatingLyricsWindow.hide()
         miniPlayerWindow.hide()
         desktopWallpaperWindow.hideAll()
         trackToastWindow.dismiss()
-        deepLinkHandler?.unregister()
-        deepLinkHandler = nil
-        syncLiveActivity()
+        audioEngine.setVisible(false)
         playbackTask?.cancel()
         playbackTask = nil
         audioTask?.cancel()
@@ -367,6 +442,14 @@ final class AppModel {
         globalShortcut.unregister()
         await pipeline.stop()
         await musicCoordinator.stop()
+    }
+
+    private func restoreVolumeOnTeardown() {
+        guard let saved = savedVolumeBeforeFade else { return }
+        savedVolumeBeforeFade = nil
+        lastAppliedFadeVolume = nil
+        let engine = musicCoordinator.engine
+        Task { try? await engine.setSoundVolume(saved) }
     }
 
     func frameState(for size: CGSize) -> VisualizerFrameState {
@@ -420,22 +503,26 @@ final class AppModel {
     }
 
     var needsFrameLoop: Bool {
-        isVisible ||
-            isPlayerWindowVisible ||
+        let hasActiveSurface = isVisible || isPlayerWindowVisible
+        let hasActiveOverlays = hasStarted && !hadHiddenForPause && (
             settings.floatingLyrics.isEnabled ||
             settings.miniPlayer.isEnabled ||
-            settings.desktopWallpaper.isEnabled ||
-            sleepTimerMode != .off ||
-            (settings.showMenuBarLyricTicker && isPlaying) ||
-            (settings.notificationToast.showMenuBarWaveform && isPlaying)
+            settings.desktopWallpaper.isEnabled
+        )
+        let hasActiveMenuBar = hasStarted && isPlaying && (
+            settings.showMenuBarLyricTicker ||
+            settings.notificationToast.showMenuBarWaveform
+        )
+        return hasActiveSurface || hasActiveOverlays || hasActiveMenuBar || (hasStarted && sleepTimerMode != .off)
     }
 
     var needsAudioCapture: Bool {
-        isVisible ||
-            isPlayerWindowVisible ||
+        let hasActiveSurface = isVisible || isPlayerWindowVisible
+        let hasActiveOverlays = hasStarted && !hadHiddenForPause && (
             settings.miniPlayer.isEnabled ||
-            settings.desktopWallpaper.isEnabled ||
-            (settings.notificationToast.showMenuBarWaveform && isPlaying)
+            settings.desktopWallpaper.isEnabled
+        )
+        return hasActiveSurface || hasActiveOverlays || (hasStarted && settings.notificationToast.showMenuBarWaveform && isPlaying)
     }
 
     func setVisible(_ visible: Bool) {
@@ -502,28 +589,62 @@ final class AppModel {
     }
 
     var breathingCycleDuration: TimeInterval {
-        settings.tempoLockedBreathing ? bpmEstimator.breathingDuration : 4.0
+        guard settings.tempoLockedBreathing, let bpm = detectedBPM, bpm.isFinite, bpm > 0 else { return 4.0 }
+        return min(6.0, max(2.0, (60.0 / bpm) * 8.0))
+    }
+
+    private func dismissAllSheets() {
+        showingOnboarding = false
+        showingLicense = false
+        showingUpdateCheck = false
+        showingQuickSwitcher = false
+        showingLyricCardExporter = false
+        showingLyricsVersionPicker = false
+        showingLyricJournal = false
+        showingTapToTimeEditor = false
     }
 
     func presentQuickSwitcher() {
+        dismissAllSheets()
         showingQuickSwitcher = true
         presentControlWindow()
     }
 
     func presentLyricCardExporter() {
+        dismissAllSheets()
         cardExportOverrideQuote = nil
         showingLyricCardExporter = true
         presentControlWindow()
     }
 
     func presentLyricJournal() {
+        dismissAllSheets()
         showingLyricJournal = true
         presentControlWindow()
     }
 
     func presentTapToTimeEditor() {
+        dismissAllSheets()
         showingTapToTimeEditor = true
         presentControlWindow()
+    }
+
+    func presentLyricsView() {
+        openLyricsRequestID += 1
+        presentControlWindow()
+    }
+
+    func handleScreenParametersChanged() {
+        guard hasStarted, !hadHiddenForPause else { return }
+        if settings.desktopWallpaper.isEnabled {
+            desktopWallpaperWindow.sync(with: settings.desktopWallpaper, isPlaying: isPlaying)
+        }
+        if settings.miniPlayer.isEnabled {
+            miniPlayerWindow.repositionForScreenChange(config: settings.miniPlayer)
+        }
+        if settings.floatingLyrics.isEnabled {
+            floatingLyricsWindow.repositionForScreenChange(config: settings.floatingLyrics)
+        }
     }
 
     @discardableResult
@@ -573,14 +694,29 @@ final class AppModel {
     }
 
     func exportQuoteAsCard(_ quote: SavedLyricQuote) {
-        showingLyricJournal = false
+        let wasJournalOpen = showingLyricJournal
+        dismissAllSheets()
         cardExportOverrideQuote = quote
-        showingLyricCardExporter = true
-        presentControlWindow()
+        if wasJournalOpen {
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(60))
+                guard let self, self.cardExportOverrideQuote?.id == quote.id else { return }
+                self.showingLyricCardExporter = true
+                self.presentControlWindow()
+            }
+        } else {
+            showingLyricCardExporter = true
+            presentControlWindow()
+        }
     }
 
     func saveTapToTimeLyrics(_ timedLyrics: TimedTrackLyrics) async {
-        guard let track = playback.track else { return }
+        guard let track = playback.track else {
+            importLyricsIsError = true
+            importLyricsStatus = "Start playing a track to save synced lyrics."
+            return
+        }
+        await pipeline.stop()
         let enrichmentProvider = LocalRuleEnrichmentProvider()
         let enrichment = (try? await enrichmentProvider.enrich(track: track, lyrics: timedLyrics))
             ?? TrackEnrichment(cues: [], providerID: "local-rules")
@@ -593,7 +729,10 @@ final class AppModel {
         frameState.lyrics = timedLyrics
         frameState.enrichment = enrichment
         translatedLines = [:]
+        translationStatus = ""
         cachedShiftedLyrics = (nil, 0, nil)
+        lyricsContentRevision += 1
+        importLyricsIsError = false
         importLyricsStatus = "Saved tap-synced lyrics"
         showingTapToTimeEditor = false
     }
@@ -602,8 +741,13 @@ final class AppModel {
         sleepTimerTask?.cancel()
         sleepTimerTask = nil
         lastAppliedFadeVolume = nil
+        if let saved = savedVolumeBeforeFade {
+            savedVolumeBeforeFade = nil
+            let engine = musicCoordinator.engine
+            Task { try? await engine.setSoundVolume(saved) }
+        }
         if mode == .off {
-            cancelSleepTimer(restoreVolume: true)
+            cancelSleepTimer(restoreVolume: false)
             return
         }
         sleepTimerMode = mode
@@ -684,10 +828,15 @@ final class AppModel {
         if let restore {
             try? await musicCoordinator.engine.setSoundVolume(restore)
         }
+        hadHiddenForPause = true
         floatingLyricsWindow.hide()
         miniPlayerWindow.hide()
-        if lifecycle != .menuBarIdle {
+        switch lifecycle {
+        case .dedicatedSingle, .dedicatedSplit, .dedicatedMirrored:
+            hadActiveDedicatedBeforePauseHide = true
             displays.hideDedicated()
+        default:
+            break
         }
         syncLiveActivity()
     }
@@ -707,8 +856,7 @@ final class AppModel {
         case .toggleWallpaper:
             settings.desktopWallpaper.isEnabled.toggle()
         case .showLyrics:
-            presentControlWindow()
-            presentLyricsVersionPicker()
+            presentLyricsView()
         case .exportCard:
             presentLyricCardExporter()
         case let .selectTheme(theme):
@@ -729,6 +877,7 @@ final class AppModel {
     }
 
     func presentLyricsVersionPicker() {
+        dismissAllSheets()
         showingLyricsVersionPicker = true
         presentControlWindow()
         Task { await fetchAlternateLyricsCandidates() }
@@ -749,6 +898,7 @@ final class AppModel {
 
     func selectLyricsCandidate(_ candidate: LyricsCandidate) async {
         guard let track = playback.track else { return }
+        await pipeline.stop()
         let selectedLyrics = TimedTrackLyrics(
             lines: candidate.lyrics.lines,
             quality: candidate.quality,
@@ -766,7 +916,9 @@ final class AppModel {
         frameState.lyrics = selectedLyrics
         frameState.enrichment = enrichment
         translatedLines = [:]
+        translationStatus = ""
         cachedShiftedLyrics = (nil, 0, nil)
+        lyricsContentRevision += 1
         showingLyricsVersionPicker = false
     }
 
@@ -796,20 +948,25 @@ final class AppModel {
     }
 
     func adjustLyricTimingOffset(by delta: TimeInterval) {
-        let updated = currentLyricTimingOffset + delta
-        Task { await setLyricTimingOffset(updated) }
+        let clamped = CachedTrackData.clampTimingOffset(currentLyricTimingOffset + delta)
+        let rounded = (clamped * 1_000.0).rounded() / 1_000.0
+        currentLyricTimingOffset = rounded
+        Task { await setLyricTimingOffset(rounded) }
     }
 
     func resetLyricTimingOffset() {
+        currentLyricTimingOffset = 0
         Task { await setLyricTimingOffset(0) }
     }
 
     func setLyricTimingOffset(_ offset: TimeInterval) async {
+        let op = offsetOperations.begin()
         let clamped = CachedTrackData.clampTimingOffset(offset)
         let rounded = (clamped * 1_000.0).rounded() / 1_000.0
         currentLyricTimingOffset = rounded
         guard let track = playback.track else { return }
         let existing = try? await cache.load(for: track)
+        guard offsetOperations.isCurrent(op), currentTrackID == track.persistentID else { return }
         let lyrics = existing?.lyrics ?? frameState.lyrics ?? TimedTrackLyrics(lines: [], quality: .unsynced, providerID: "none")
         let enrichment = existing?.enrichment ?? frameState.enrichment ?? TrackEnrichment(cues: [], providerID: "none")
         let updatedData = CachedTrackData(
@@ -825,6 +982,7 @@ final class AppModel {
             throw LocalLyricsImportError.unparseable("No active track is playing.")
         }
         let imported = try LocalLyricsImporter.importFile(at: url, track: track)
+        await pipeline.stop()
         let enrichmentProvider = LocalRuleEnrichmentProvider()
         let enrichment = (try? await enrichmentProvider.enrich(track: track, lyrics: imported))
             ?? TrackEnrichment(cues: [], providerID: "local-rules")
@@ -836,6 +994,11 @@ final class AppModel {
         try await cache.save(data, for: track)
         frameState.lyrics = imported
         frameState.enrichment = enrichment
+        translatedLines = [:]
+        translationStatus = ""
+        cachedShiftedLyrics = (nil, 0, nil)
+        lyricsContentRevision += 1
+        importLyricsIsError = false
         importLyricsStatus = "Imported \(url.lastPathComponent)"
     }
 
@@ -843,6 +1006,7 @@ final class AppModel {
         do {
             try await importLocalLyrics(from: url)
         } catch {
+            importLyricsIsError = true
             importLyricsStatus = error.localizedDescription
         }
     }
@@ -881,8 +1045,9 @@ final class AppModel {
     var activeMenuBarTicker: String? {
         guard settings.showMenuBarLyricTicker,
               playback.isPlaying,
-              let lyrics = frameState.lyrics?.shifted(by: currentLyricTimingOffset),
+              let lyrics = resolvedLyrics(for: frameState.lyrics, offset: currentLyricTimingOffset),
               lyrics.quality != .instrumental,
+              lyrics.quality != .unsynced,
               let lineIndex = LyricsTimeline.activeLine(in: lyrics, at: playback.position),
               lineIndex < lyrics.lines.count else {
             return nil
@@ -930,6 +1095,8 @@ final class AppModel {
     }
 
     func setDisplayTheme(_ theme: VisualizerThemeKind, for displayID: String) {
+        isUpdatingDisplayAssignment = true
+        defer { isUpdatingDisplayAssignment = false }
         var config = resolvedDisplayConfiguration()
         config.updateAssignment(displayID: displayID, theme: theme)
         settings.displayConfiguration = config
@@ -942,6 +1109,8 @@ final class AppModel {
     }
 
     func setDisplayBackground(_ backgroundMode: BackgroundMode, for displayID: String) {
+        isUpdatingDisplayAssignment = true
+        defer { isUpdatingDisplayAssignment = false }
         var config = resolvedDisplayConfiguration()
         config.updateAssignment(displayID: displayID, backgroundMode: backgroundMode)
         settings.displayConfiguration = config
@@ -1085,7 +1254,7 @@ final class AppModel {
         do {
             try await operation()
         } catch {
-            connectionTestStatus = "Playback control failed. Check Music.app automation permission."
+            connectionTestStatus = "Playback control failed. Check Apple Music or Spotify automation permission."
         }
     }
 
@@ -1101,10 +1270,11 @@ final class AppModel {
 
     func requestAudioPermission() {
         audioEngine.setVisible(true)
-        Task {
+        Task { [weak self] in
             try? await Task.sleep(for: .seconds(1.5))
-            audioPermission = audioEngine.capturePermission
-            audioEngine.setVisible(isVisible)
+            guard let self else { return }
+            self.audioPermission = self.audioEngine.capturePermission
+            self.syncLiveActivity()
         }
     }
 
@@ -1118,8 +1288,7 @@ final class AppModel {
     }
 
     func presentOnboarding() {
-        showingLicense = false
-        showingUpdateCheck = false
+        dismissAllSheets()
         showingOnboarding = true
         presentControlWindow()
     }
@@ -1130,15 +1299,13 @@ final class AppModel {
     }
 
     func presentLicense() {
-        showingOnboarding = false
-        showingUpdateCheck = false
+        dismissAllSheets()
         showingLicense = true
         presentControlWindow()
     }
 
     func presentUpdateCheck() {
-        showingOnboarding = false
-        showingLicense = false
+        dismissAllSheets()
         showingUpdateCheck = true
         presentControlWindow()
         Task { await checkForUpdates() }
@@ -1240,37 +1407,48 @@ final class AppModel {
     func clearTrackCache() async {
         try? await cache.clear()
         await artworkLookup?.clearCache()
+        currentLyricTimingOffset = 0
+        translatedLines = [:]
+        translationStatus = ""
+        cachedShiftedLyrics = (nil, 0, nil)
         frameState.lyrics = nil
         frameState.enrichment = nil
+        lyricsContentRevision += 1
         if let track = playback.track { await pipeline.start(for: track) }
     }
 
     private func observePlayback() {
+        let stream = musicCoordinator.engine.snapshots
         playbackTask = Task { [weak self] in
-            guard let self else { return }
-            for await snapshot in self.musicCoordinator.engine.snapshots {
+            for await snapshot in stream {
+                guard let self else { break }
                 self.handlePlayback(snapshot)
             }
         }
     }
 
     private func observeAudio() {
+        let stream = audioEngine.snapshots
         audioTask = Task { [weak self] in
-            guard let self else { return }
-            for await snapshot in self.audioEngine.snapshots {
+            for await snapshot in stream {
+                guard let self else { break }
+                let now = CACurrentMediaTime()
                 self.lastRawAudioSnapshot = snapshot
                 let shaped = self.settings.audioGain.apply(to: snapshot)
-                let bpm = self.bpmEstimator.ingest(audio: shaped, now: CACurrentMediaTime())
+                let bpm = self.bpmEstimator.ingest(audio: shaped, now: now)
                 if self.detectedBPM != bpm {
                     self.detectedBPM = bpm
                 }
-                if self.settings.notificationToast.showMenuBarWaveform && self.isPlaying {
-                    self.menuBarWaveformLevels = [
-                        Double(min(1, max(0.1, shaped.bass))),
-                        Double(min(1, max(0.1, shaped.mid))),
-                        Double(min(1, max(0.1, shaped.treble))),
-                        Double(min(1, max(0.1, shaped.rms)))
-                    ]
+                if self.settings.notificationToast.showMenuBarWaveform && self.isPlaying,
+                   (now - self.lastWaveformUpdateAt) >= 0.08 {
+                    let quantized: [Double] = [shaped.bass, shaped.mid, shaped.treble, shaped.rms].map { value in
+                        let clamped = min(1.0, max(0.1, Double(value)))
+                        return (clamped * 8.0).rounded() / 8.0
+                    }
+                    if self.menuBarWaveformLevels != quantized {
+                        self.menuBarWaveformLevels = quantized
+                    }
+                    self.lastWaveformUpdateAt = now
                 }
                 if self.frameTask == nil {
                     self.frameState.audio = shaped
@@ -1289,17 +1467,19 @@ final class AppModel {
         guard pipelineTask == nil else { return }
         let stream = pipeline.events
         pipelineTask = Task { [weak self] in
-            guard let self else { return }
             for await event in stream {
+                guard let self else { break }
                 switch event {
                 case let .lyricsReady(trackID, lyrics):
                     guard trackID == self.currentTrackID else { continue }
                     self.frameState.lyrics = lyrics
+                    self.lyricsContentRevision += 1
                 case let .completed(trackID, data):
                     guard trackID == self.currentTrackID else { continue }
                     self.frameState.lyrics = data.lyrics
                     self.frameState.enrichment = data.enrichment
                     self.currentLyricTimingOffset = data.lyricTimingOffset
+                    self.lyricsContentRevision += 1
                 case let .failed(trackID, message):
                     guard trackID == self.currentTrackID else { continue }
                     self.connectionTestStatus = message
@@ -1309,11 +1489,28 @@ final class AppModel {
         }
     }
 
+    private func restoreOverlaysAfterPause() {
+        guard hadHiddenForPause else { return }
+        hadHiddenForPause = false
+        if settings.floatingLyrics.isEnabled { floatingLyricsWindow.sync(with: settings.floatingLyrics) }
+        if settings.miniPlayer.isEnabled { miniPlayerWindow.sync(with: settings.miniPlayer) }
+        if settings.desktopWallpaper.isEnabled {
+            desktopWallpaperWindow.sync(with: settings.desktopWallpaper, isPlaying: isPlaying)
+        }
+        if hadActiveDedicatedBeforePauseHide && settings.nonLockscreenVisibility {
+            hadActiveDedicatedBeforePauseHide = false
+            displays.showConfiguredDisplays()
+        }
+        syncLiveActivity()
+    }
+
     private func handlePlayback(_ snapshot: PlaybackSnapshot) {
         var resolved = snapshot
         if resolved.track?.persistentID == currentTrackID, resolved.track?.artworkData == nil {
             resolved.track?.artworkData = currentArtworkData
         }
+        let previousPosition = lastKnownPosition
+        lastKnownPosition = resolved.position
         let trackID = resolved.track?.persistentID
         let newArtwork = resolved.track?.artworkData
         let artworkChanged = newArtwork != currentArtworkData
@@ -1333,54 +1530,65 @@ final class AppModel {
         if resolved.isPlaying {
             pausedSince = nil
             if hadHiddenForPause {
-                hadHiddenForPause = false
-                if settings.floatingLyrics.isEnabled { floatingLyricsWindow.sync(with: settings.floatingLyrics) }
-                if settings.miniPlayer.isEnabled { miniPlayerWindow.sync(with: settings.miniPlayer) }
-                if hadActiveDedicatedBeforeVisibilityHide && settings.nonLockscreenVisibility {
-                    displays.showConfiguredDisplays()
-                    hadActiveDedicatedBeforeVisibilityHide = false
-                }
+                restoreOverlaysAfterPause()
             }
-        } else if pausedSince == nil, resolved.track != nil {
+        } else if pausedSince == nil {
             pausedSince = now
         }
         evaluateAutoHideForPause(isPlaying: resolved.isPlaying, now: now)
         if wasPlaying != resolved.isPlaying {
             syncLiveActivity()
-            if settings.desktopWallpaper.isEnabled {
+            if settings.desktopWallpaper.isEnabled && !hadHiddenForPause {
                 desktopWallpaperWindow.sync(with: settings.desktopWallpaper, isPlaying: resolved.isPlaying)
             }
         }
 
         if currentTrackID == trackID {
+            if sleepTimerMode == .endOfTrack,
+               resolved.isPlaying,
+               resolved.duration > 10,
+               previousPosition >= (resolved.duration - 5),
+               resolved.position < 3.0 {
+                Task { [weak self] in await self?.finishSleepTimer() }
+                return
+            }
             if artworkChanged {
                 currentArtworkData = newArtwork
                 if newArtwork != nil {
                     artworkRetryTask?.cancel()
                     artworkRetryTask = nil
                 }
-                if let track = resolved.track { extractPalette(from: track) }
+                if let track = resolved.track {
+                    trackToastWindow.update(track: track, palette: frameState.resolvedArtworkPalette)
+                    extractPalette(from: track)
+                }
             }
             return
         }
         let previousTrackID = currentTrackID
+        if previousTrackID != nil, sleepTimerMode == .endOfTrack {
+            currentTrackID = trackID
+            currentArtworkData = newArtwork
+            Task { [weak self] in await self?.finishSleepTimer() }
+            return
+        }
         currentTrackID = trackID
         currentArtworkData = newArtwork
         artworkRetryTask?.cancel()
         artworkRetryTask = nil
         currentLyricTimingOffset = 0
         importLyricsStatus = ""
+        importLyricsIsError = false
         translatedLines = [:]
         translationStatus = ""
         alternateLyricsCandidates = []
         vibeSelector.reset()
         bpmEstimator.reset()
         detectedBPM = nil
+        cachedShiftedLyrics = (nil, 0, nil)
         frameState.lyrics = nil
         frameState.enrichment = nil
-        if previousTrackID != nil, sleepTimerMode == .endOfTrack {
-            Task { await self.finishSleepTimer() }
-        }
+        lyricsContentRevision += 1
         guard let track = resolved.track else {
             paletteAnimation = PaletteInterpolator(from: frameState.resolvedArtworkPalette, to: .neutral, startedAt: CACurrentMediaTime())
             frameState.artworkPalette = .neutral
@@ -1395,6 +1603,7 @@ final class AppModel {
                 settings.selectedTheme = pinned
             }
         } else if isSubsequentTrack,
+                  !settings.autoThemeByEnergy,
                   let rotated = themeRotationEngine.nextThemeOnTrackChange(config: settings.themeRotation, now: now),
                   settings.selectedTheme != rotated {
             settings.selectedTheme = rotated
@@ -1403,7 +1612,8 @@ final class AppModel {
             trackToastWindow.show(
                 track: track,
                 palette: frameState.resolvedArtworkPalette,
-                durationSeconds: settings.notificationToast.durationSeconds
+                durationSeconds: settings.notificationToast.durationSeconds,
+                offsetBelowMiniPlayer: settings.miniPlayer.isEnabled
             )
         }
         Task { await pipeline.start(for: track) }
@@ -1451,13 +1661,14 @@ final class AppModel {
         paletteAnimation = PaletteInterpolator(from: frameState.resolvedArtworkPalette, to: palette, startedAt: CACurrentMediaTime())
         frameState.artworkPalette = palette
         frameState.palette = palette
+        trackToastWindow.update(track: frameState.playback.track, palette: palette)
     }
 
     private func startFrameLoop() {
         guard frameTask == nil else { return }
         frameTask = Task { [weak self] in
-            guard let self else { return }
-            while !Task.isCancelled && self.needsFrameLoop {
+            while !Task.isCancelled {
+                guard let self, self.needsFrameLoop else { break }
                 let snapshot = await self.musicCoordinator.engine.currentSnapshot()
                 self.handlePlayback(snapshot)
                 if let pendingAudio = self.pendingAudioSnapshot {
@@ -1508,7 +1719,11 @@ final class AppModel {
                 let allowsMotion = MotionPolicy.allowsAmbientMotion(
                     systemReducedMotion: self.systemReduceMotion,
                     userPaused: self.settings.ambientMotionPaused,
-                    isActive: self.isVisible || self.isPlayerWindowVisible
+                    isActive: self.isVisible ||
+                        self.isPlayerWindowVisible ||
+                        self.settings.desktopWallpaper.isEnabled ||
+                        self.settings.floatingLyrics.isEnabled ||
+                        self.settings.miniPlayer.isEnabled
                 )
                 let targetFPS = self.currentTargetFPS(allowsMotion: allowsMotion)
                 let intervalMs = (!self.isPlaying && self.paletteAnimation == nil)
@@ -1516,6 +1731,7 @@ final class AppModel {
                     : max(16, PowerPacingPolicy.frameLoopIntervalMilliseconds(targetFPS: targetFPS))
                 try? await Task.sleep(for: .milliseconds(intervalMs))
             }
+            self?.frameTask = nil
         }
     }
 
@@ -1530,13 +1746,15 @@ final class AppModel {
             hadHiddenForPause = true
             floatingLyricsWindow.hide()
             miniPlayerWindow.hide()
+            desktopWallpaperWindow.hideAll()
             switch lifecycle {
             case .dedicatedSingle, .dedicatedSplit, .dedicatedMirrored:
-                hadActiveDedicatedBeforeVisibilityHide = true
+                hadActiveDedicatedBeforePauseHide = true
                 displays.hideDedicated()
             default:
                 break
             }
+            syncLiveActivity()
         }
     }
 

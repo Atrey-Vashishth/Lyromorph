@@ -33,47 +33,51 @@ public struct EdgeGlowControlsView: View {
                     .controlSize(.small)
                     .accessibilityLabel("Enable edge glow")
             }
-            LabeledSlider(title: "Thickness", value: $config.thickness, range: 0...1)
-            LabeledSlider(title: "Intensity", value: $config.intensity, range: 0...1.5)
-            LabeledSlider(title: "Audio response", value: $config.audioReactivity, range: 0...1)
-            LabeledSlider(title: "Flow speed", value: $config.speed, range: 0.2...3.0)
+            Group {
+                LabeledSlider(title: "Thickness", value: $config.thickness, range: 0...1)
+                LabeledSlider(title: "Intensity", value: $config.intensity, range: 0...1.5)
+                LabeledSlider(title: "Audio response", value: $config.audioReactivity, range: 0...1)
+                LabeledSlider(title: "Flow speed", value: $config.speed, range: 0.2...3.0)
 
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Animation").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
-                Picker("Animation", selection: $config.animationStyle) {
-                    Text("Flow").tag(EdgeGlowAnimationStyle.flowingGradient)
-                    Text("Breathe").tag(EdgeGlowAnimationStyle.breathingPulse)
-                    Text("Spectrum").tag(EdgeGlowAnimationStyle.spectrumWave)
-                    Text("Aurora").tag(EdgeGlowAnimationStyle.auroraDrift)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .accessibilityLabel("Animation style")
-            }
-
-            Toggle("Use album artwork colors", isOn: Binding(
-                get: { if case .dynamicAlbumArt = config.colorMode { true } else { false } },
-                set: { dynamic in config.colorMode = dynamic ? .dynamicAlbumArt : .customGradient(Self.defaultGradient) }
-            ))
-            if case let .customGradient(colors) = config.colorMode {
-                HStack {
-                    ForEach(Array(colors.prefix(3).enumerated()), id: \.offset) { index, color in
-                        ColorPicker("Color \(index + 1)", selection: binding(for: index, colors: colors), supportsOpacity: false)
-                            .labelsHidden()
-                            .accessibilityLabel("Color \(index + 1)")
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Animation").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+                    Picker("Animation", selection: $config.animationStyle) {
+                        Text("Flow").tag(EdgeGlowAnimationStyle.flowingGradient)
+                        Text("Breathe").tag(EdgeGlowAnimationStyle.breathingPulse)
+                        Text("Spectrum").tag(EdgeGlowAnimationStyle.spectrumWave)
+                        Text("Aurora").tag(EdgeGlowAnimationStyle.auroraDrift)
                     }
-                    Button("Reset") { config.colorMode = .customGradient(Self.defaultGradient) }
-                        .font(.system(size: 12))
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .accessibilityLabel("Animation style")
                 }
-            } else {
-                HStack(spacing: 10) {
-                    ForEach(Self.presets, id: \.name) { preset in
-                        Button(preset.name) { config.colorMode = .customGradient(preset.colors) }
-                            .buttonStyle(.borderless)
+
+                Toggle("Use album artwork colors", isOn: Binding(
+                    get: { if case .dynamicAlbumArt = config.colorMode { true } else { false } },
+                    set: { dynamic in config.colorMode = dynamic ? .dynamicAlbumArt : .customGradient(Self.defaultGradient) }
+                ))
+                if case let .customGradient(colors) = config.colorMode {
+                    HStack {
+                        ForEach(Array(colors.prefix(3).enumerated()), id: \.offset) { index, color in
+                            ColorPicker("Color \(index + 1)", selection: binding(for: index, colors: colors), supportsOpacity: false)
+                                .labelsHidden()
+                                .accessibilityLabel("Color \(index + 1)")
+                        }
+                        Button("Reset") { config.colorMode = .customGradient(Self.defaultGradient) }
                             .font(.system(size: 12))
                     }
+                } else {
+                    HStack(spacing: 10) {
+                        ForEach(Self.presets, id: \.name) { preset in
+                            Button(preset.name) { config.colorMode = .customGradient(preset.colors) }
+                                .buttonStyle(.borderless)
+                                .font(.system(size: 12))
+                        }
+                    }
                 }
             }
+            .disabled(!config.isEnabled)
+            .opacity(config.isEnabled ? 1 : 0.5)
         }
     }
 

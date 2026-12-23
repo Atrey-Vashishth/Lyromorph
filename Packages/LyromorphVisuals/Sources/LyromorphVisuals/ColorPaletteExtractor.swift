@@ -183,11 +183,23 @@ public enum ColorPaletteExtractor {
                 let highlight: LyromorphCore.RGBColor
                 if accent.luminance < 0.55 {
                     let accentHSV = HSVColor(rgb: accent)
-                    highlight = HSVColor(
+                    let boosted = HSVColor(
                         hue: accentHSV.hue,
                         saturation: accentHSV.saturation,
-                        brightness: max(0.82, accentHSV.brightness)
+                        brightness: max(0.88, accentHSV.brightness)
                     ).rgb
+                    if boosted.luminance < 0.55 {
+                        // Blend toward white just enough to guarantee >= 0.55 relative luminance (~6:1+ on dark glass).
+                        let denom = max(0.01, 1.0 - boosted.luminance)
+                        let mix = min(1.0, max(0.0, (0.55 - boosted.luminance) / denom))
+                        highlight = LyromorphCore.RGBColor(
+                            red: boosted.red + (1.0 - boosted.red) * mix,
+                            green: boosted.green + (1.0 - boosted.green) * mix,
+                            blue: boosted.blue + (1.0 - boosted.blue) * mix
+                        )
+                    } else {
+                        highlight = boosted
+                    }
                 } else {
                     highlight = accent
                 }

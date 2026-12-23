@@ -5,6 +5,7 @@ public struct LyricsVersionPickerView: View {
     public let trackTitle: String
     public let candidates: [LyricsCandidate]
     public let isLoading: Bool
+    public let currentProviderID: String?
     public let onSelect: (LyricsCandidate) -> Void
     public let onRefresh: () -> Void
     public let onDismiss: () -> Void
@@ -13,6 +14,7 @@ public struct LyricsVersionPickerView: View {
         trackTitle: String,
         candidates: [LyricsCandidate],
         isLoading: Bool,
+        currentProviderID: String? = nil,
         onSelect: @escaping (LyricsCandidate) -> Void,
         onRefresh: @escaping () -> Void,
         onDismiss: @escaping () -> Void
@@ -20,6 +22,7 @@ public struct LyricsVersionPickerView: View {
         self.trackTitle = trackTitle
         self.candidates = candidates
         self.isLoading = isLoading
+        self.currentProviderID = currentProviderID
         self.onSelect = onSelect
         self.onRefresh = onRefresh
         self.onDismiss = onDismiss
@@ -84,22 +87,39 @@ public struct LyricsVersionPickerView: View {
     }
 
     private func candidateRow(_ candidate: LyricsCandidate) -> some View {
-        HStack(spacing: 10) {
+        let isActive = currentProviderID != nil && candidate.providerID == currentProviderID
+        let preview = candidate.lyrics.lines.prefix(2).map(\.text).joined(separator: " / ")
+        let subtitle = candidate.album.isEmpty ? candidate.artist : "\(candidate.artist) · \(candidate.album)"
+        return HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(candidate.title)
                         .font(.system(size: 13.5, weight: .semibold))
                         .lineLimit(1)
                     qualityBadge(candidate.quality)
+                    if isActive {
+                        Text("Active")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(Color.accentColor.opacity(0.45)))
+                    }
                 }
-                Text("\(candidate.artist) · \(candidate.album)")
+                Text(subtitle)
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Text("\(formatPlaybackTime(candidate.duration)) · \(candidate.lyrics.lines.count) lines")
-                    .font(.system(size: 10.5, design: .monospaced))
+                    .font(.system(size: 11, design: .monospaced))
                     .monospacedDigit()
                     .foregroundStyle(.secondary.opacity(0.85))
+                if !preview.isEmpty {
+                    Text(preview)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.white.opacity(0.55))
+                        .lineLimit(1)
+                }
             }
             Spacer(minLength: 8)
             Button("Apply") {
@@ -107,6 +127,7 @@ public struct LyricsVersionPickerView: View {
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.small)
+            .accessibilityLabel("Apply \(candidate.title) by \(candidate.artist), \(candidate.quality == .wordSynced ? "word synced" : (candidate.quality == .lineInterpolated ? "synced" : "plain"))")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
@@ -128,7 +149,7 @@ public struct LyricsVersionPickerView: View {
         case .instrumental: ("Instrumental", .gray)
         }
         return Text(label)
-            .font(.system(size: 10, weight: .semibold))
+            .font(.system(size: 11, weight: .semibold))
             .foregroundStyle(color)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)

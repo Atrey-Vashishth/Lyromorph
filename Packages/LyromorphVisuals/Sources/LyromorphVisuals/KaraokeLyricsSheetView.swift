@@ -6,6 +6,7 @@ public struct KaraokeLyricsSheetView: View {
     public let onSeek: @MainActor (TimeInterval) -> Void
 
     @State private var hoveredIndex: Int?
+    @State private var lastManualScrollAt: Date?
 
     public init(
         state: VisualizerFrameState,
@@ -66,14 +67,14 @@ public struct KaraokeLyricsSheetView: View {
                                 if state.showRomanization, let romanized = LyricRomanizer.romanize(line.text) {
                                     Text(romanized)
                                         .font(.system(size: 13.5, weight: .medium, design: .rounded))
-                                        .foregroundStyle(.white.opacity(isActive ? 0.78 : 0.42))
+                                        .foregroundStyle(.white.opacity(isActive ? 0.84 : 0.62))
                                         .multilineTextAlignment(.leading)
                                 }
 
                                 if state.showTranslation, let translated = state.translatedLines[index], !translated.isEmpty {
                                     Text(translated)
                                         .font(.system(size: 14, weight: .medium, design: .rounded))
-                                        .foregroundStyle(artPalette.highlight.swiftUIColor.opacity(isActive ? 0.92 : 0.48))
+                                        .foregroundStyle(artPalette.highlight.swiftUIColor.opacity(isActive ? 0.96 : 0.64))
                                         .multilineTextAlignment(.leading)
                                 }
                             }
@@ -95,6 +96,7 @@ public struct KaraokeLyricsSheetView: View {
                         }
                         .accessibilityLabel(line.text)
                         .accessibilityHint("Seek to \(formatPlaybackTime(line.start))")
+                        .accessibilityAddTraits(isActive ? [.isSelected] : [])
                     }
                     Color.clear.frame(height: 140)
                 }
@@ -102,8 +104,16 @@ public struct KaraokeLyricsSheetView: View {
                 .frame(maxWidth: min(760, max(280, state.viewport.width * 0.90)))
                 .frame(maxWidth: .infinity)
             }
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 8).onChanged { _ in
+                    lastManualScrollAt = Date()
+                }
+            )
             .onChange(of: activeIndex) { _, newIndex in
                 guard let newIndex else { return }
+                if let lastScroll = lastManualScrollAt, Date().timeIntervalSince(lastScroll) < 4.0 {
+                    return
+                }
                 if state.allowsAmbientMotion {
                     withAnimation(.easeInOut(duration: 0.35)) {
                         proxy.scrollTo(newIndex, anchor: .center)
@@ -124,7 +134,7 @@ public struct KaraokeLyricsSheetView: View {
 
     private func lineColor(isActive: Bool, isPast: Bool, isHovered: Bool) -> Color {
         if isActive { return .white }
-        if isHovered { return .white.opacity(0.88) }
-        return isPast ? .white.opacity(0.34) : .white.opacity(0.56)
+        if isHovered { return .white.opacity(0.92) }
+        return isPast ? .white.opacity(0.54) : .white.opacity(0.68)
     }
 }

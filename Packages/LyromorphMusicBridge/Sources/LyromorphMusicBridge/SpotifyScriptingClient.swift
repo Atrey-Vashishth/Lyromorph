@@ -10,6 +10,7 @@ public actor SpotifyScriptingClient: MusicScripting {
     private static let artworkTimeout: TimeInterval = 8
 
     private let session: URLSession
+    private let errorDelegate = ScriptingErrorDelegate()
     private var cachedArtwork: [String: Data] = [:]
     private var artworkLRU: [String] = []
     private let artworkCacheLimit = 25
@@ -62,10 +63,18 @@ public actor SpotifyScriptingClient: MusicScripting {
         let snapshot: (track: TrackMetadata, artworkURLString: String?)? = try withPermission {
             let app = try runningApplication()
             guard let object = app.value(forKey: "currentTrack") as? SBObject else { return nil }
-            let id = string(object.value(forKey: "id")) ?? UUID().uuidString
-            let title = string(object.value(forKey: "name")) ?? "Unknown Track"
-            let artist = string(object.value(forKey: "artist")) ?? "Unknown Artist"
-            let album = string(object.value(forKey: "album")) ?? "Unknown Album"
+            let rawID = string(object.value(forKey: "id"))?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let rawTitle = string(object.value(forKey: "name"))?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let hasID = rawID.map { !$0.isEmpty } ?? false
+            let hasTitle = rawTitle.map { !$0.isEmpty } ?? false
+            guard hasID || hasTitle else { return nil }
+
+            let title = hasTitle ? rawTitle! : "Unknown Track"
+            let rawArtist = string(object.value(forKey: "artist"))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let rawAlbum = string(object.value(forKey: "album"))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let artist = rawArtist.isEmpty ? "Unknown Artist" : rawArtist
+            let album = rawAlbum.isEmpty ? "Unknown Album" : rawAlbum
+            let id = hasID ? rawID! : "fallback:\(title)|\(artist)|\(album)"
             let rawDuration = number(object.value(forKey: "duration")) ?? 0
             let artworkURLString = string(object.value(forKey: "artworkUrl"))
             let track = TrackMetadata(
@@ -95,19 +104,19 @@ public actor SpotifyScriptingClient: MusicScripting {
 
     public func playPause() async throws {
         try withPermission {
-            _ = try runningApplication().perform(Selector(("playpause")))
+            _ = try runningApplication().perform(NSSelectorFromString("playpause"))
         }
     }
 
     public func nextTrack() async throws {
         try withPermission {
-            _ = try runningApplication().perform(Selector(("nextTrack")))
+            _ = try runningApplication().perform(NSSelectorFromString("nextTrack"))
         }
     }
 
     public func previousTrack() async throws {
         try withPermission {
-            _ = try runningApplication().perform(Selector(("previousTrack")))
+            _ = try runningApplication().perform(NSSelectorFromString("previousTrack"))
         }
     }
 
@@ -136,7 +145,7 @@ public actor SpotifyScriptingClient: MusicScripting {
 
     public func pause() async throws {
         try withPermission {
-            _ = try runningApplication().perform(Selector(("pause")))
+            _ = try runningApplication().perform(NSSelectorFromString("pause"))
         }
     }
 
@@ -189,12 +198,18 @@ public actor SpotifyScriptingClient: MusicScripting {
         guard let app = SBApplication(bundleIdentifier: Self.spotifyBundleIdentifier) else {
             throw MusicBridgeError.unavailable
         }
+        app.delegate = errorDelegate
         return app
     }
 
     private func withPermission<T>(_ operation: () throws -> T) throws -> T {
+        errorDelegate.reset()
         do {
-            return try operation()
+            let result = try operation()
+            if let error = errorDelegate.takeError() as NSError?, error.code == -1743 {
+                throw MusicBridgeError.automationDenied
+            }
+            return result
         } catch let error as NSError where error.code == -1743 {
             throw MusicBridgeError.automationDenied
         }

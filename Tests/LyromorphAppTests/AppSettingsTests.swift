@@ -142,7 +142,7 @@ final class AppSettingsTests: XCTestCase {
         model.transportActions().playPause()
         try await Task.sleep(for: .milliseconds(50))
 
-        XCTAssertEqual(model.connectionTestStatus, "Playback control failed. Check Music.app automation permission.")
+        XCTAssertEqual(model.connectionTestStatus, "Playback control failed. Check Apple Music or Spotify automation permission.")
         await coordinator.stop()
     }
 

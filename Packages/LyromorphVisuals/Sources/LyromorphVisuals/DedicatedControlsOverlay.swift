@@ -129,7 +129,12 @@ struct DedicatedControlsOverlay: View, Equatable {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
-        .background(.ultraThinMaterial, in: Capsule(style: .continuous))
+        .background(
+            ZStack {
+                Capsule(style: .continuous).fill(.ultraThinMaterial)
+                Capsule(style: .continuous).fill(Color.black.opacity(0.45))
+            }
+        )
         .overlay(
             Capsule(style: .continuous)
                 .strokeBorder(.white.opacity(0.16), lineWidth: 0.75)
@@ -137,5 +142,6 @@ struct DedicatedControlsOverlay: View, Equatable {
         .shadow(color: .black.opacity(0.35), radius: 16, y: 6)
         .padding(.bottom, 22)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .environment(\.colorScheme, .dark)
     }
 }

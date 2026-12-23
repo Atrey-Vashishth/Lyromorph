@@ -198,6 +198,15 @@ final class ColorPaletteTests: XCTestCase {
         XCTAssertEqual(fontA, fontB)
     }
 
+    func testSaturatedBlueCoverMaintainsAccessibleHighlightLuminance() throws {
+        let data = makeSolidOrSplitPNG {
+            NSColor(srgbRed: 0.05, green: 0.12, blue: 0.92, alpha: 1).setFill()
+            NSRect(x: 0, y: 0, width: 64, height: 64).fill()
+        }
+        let palette = try XCTUnwrap(ColorPaletteExtractor.extract(from: data))
+        XCTAssertGreaterThanOrEqual(palette.highlight.luminance, 0.54)
+    }
+
     private func makeSolidOrSplitPNG(_ draw: () -> Void) -> Data {
         let image = NSBitmapImageRep(
             bitmapDataPlanes: nil,

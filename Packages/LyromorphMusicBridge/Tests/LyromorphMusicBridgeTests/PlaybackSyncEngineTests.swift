@@ -616,6 +616,19 @@ final class PlaybackNotificationTests: XCTestCase {
         let refreshCount = await scripting.currentTrackCalls
         XCTAssertEqual(refreshCount, 1)
     }
+
+    func testRefreshWhileStoppedSkipsCurrentTrackAndClearsTrack() async {
+        let scripting = MockMusicScripting()
+        await scripting.setState(.stopped)
+        let engine = PlaybackSyncEngine(scripting: scripting)
+        await engine.reanchor(track: .bridgeFixture, state: .playing, position: 12)
+        await engine.refresh()
+        let snapshot = await engine.currentSnapshot()
+        let trackCalls = await scripting.currentTrackCalls
+        XCTAssertEqual(snapshot.state, .stopped)
+        XCTAssertNil(snapshot.track)
+        XCTAssertEqual(trackCalls, 0)
+    }
 }
 
 actor SnapshotRecorder {
@@ -641,6 +654,7 @@ actor MockMusicScripting: MusicScripting {
     var onArtworkData: (@Sendable () async -> Void)?
 
     func setPosition(_ value: TimeInterval) { position = value }
+    func setState(_ value: PlaybackState) { state = value }
     func setTrack(_ value: TrackMetadata?) { track = value }
     func setOnPlayerPosition(_ action: @escaping @Sendable () async -> Void) { onPlayerPosition = action }
     func setPositionError(_ error: Error?) { positionError = error }

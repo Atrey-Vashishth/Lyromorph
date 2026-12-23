@@ -61,19 +61,25 @@ public struct MiniPlayerConfig: Codable, Hashable, Sendable {
     public var isEnabled: Bool
     public var pinBesideNotch: Bool
     public var floatPlayerWindowOnTop: Bool
+    public var customOriginX: Double?
+    public var customOriginY: Double?
 
     public init(
         isEnabled: Bool = false,
         pinBesideNotch: Bool = true,
-        floatPlayerWindowOnTop: Bool = false
+        floatPlayerWindowOnTop: Bool = false,
+        customOriginX: Double? = nil,
+        customOriginY: Double? = nil
     ) {
         self.isEnabled = isEnabled
         self.pinBesideNotch = pinBesideNotch
         self.floatPlayerWindowOnTop = floatPlayerWindowOnTop
+        self.customOriginX = customOriginX.flatMap { $0.isFinite ? $0 : nil }
+        self.customOriginY = customOriginY.flatMap { $0.isFinite ? $0 : nil }
     }
 
     private enum CodingKeys: String, CodingKey {
-        case isEnabled, pinBesideNotch, floatPlayerWindowOnTop
+        case isEnabled, pinBesideNotch, floatPlayerWindowOnTop, customOriginX, customOriginY
     }
 
     public init(from decoder: Decoder) throws {
@@ -81,7 +87,9 @@ public struct MiniPlayerConfig: Codable, Hashable, Sendable {
         self.init(
             isEnabled: try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? false,
             pinBesideNotch: try container.decodeIfPresent(Bool.self, forKey: .pinBesideNotch) ?? true,
-            floatPlayerWindowOnTop: try container.decodeIfPresent(Bool.self, forKey: .floatPlayerWindowOnTop) ?? false
+            floatPlayerWindowOnTop: try container.decodeIfPresent(Bool.self, forKey: .floatPlayerWindowOnTop) ?? false,
+            customOriginX: try container.decodeIfPresent(Double.self, forKey: .customOriginX),
+            customOriginY: try container.decodeIfPresent(Double.self, forKey: .customOriginY)
         )
     }
 }

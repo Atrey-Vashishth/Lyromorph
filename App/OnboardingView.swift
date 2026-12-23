@@ -24,7 +24,7 @@ struct OnboardingView: View {
                         .foregroundStyle(.white)
                 }
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Connect Lyromorph to Apple Music")
+                    Text("Connect Lyromorph to Apple Music or Spotify")
                         .font(.system(size: 20, weight: .bold))
                     Text("Both permissions are optional — visuals fall back cleanly without them.")
                         .font(.subheadline)
@@ -36,7 +36,7 @@ struct OnboardingView: View {
             VStack(spacing: 12) {
                 PermissionCard(
                     icon: "music.note.list",
-                    title: "Apple Music Automation",
+                    title: "Apple Music & Spotify Automation",
                     detail: "Syncs playback position, metadata, album artwork, and transport controls.",
                     status: automationText,
                     badgeIcon: model.automationPermission == .granted ? "checkmark.circle.fill" : "exclamationmark.circle.fill",
@@ -66,6 +66,11 @@ struct OnboardingView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
+                Button("Close") { model.completeOnboarding() }
+                    .keyboardShortcut(.cancelAction)
+                    .opacity(0)
+                    .frame(width: 0, height: 0)
+                    .accessibilityHidden(true)
                 Button("Continue") { model.completeOnboarding() }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)

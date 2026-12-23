@@ -13,6 +13,8 @@ public struct LyricJournalView: View {
 
     @State private var selectedTab: JournalTab = .quotes
     @State private var searchText = ""
+    @State private var confirmClearHistory = false
+    @State private var pendingDeleteQuoteID: String?
 
     public init(
         quotes: [SavedLyricQuote],
@@ -65,7 +67,7 @@ public struct LyricJournalView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(width: 240)
+                .frame(width: 280)
                 Spacer()
                 Button("Close", action: onDismiss)
                     .keyboardShortcut(.cancelAction)
@@ -77,9 +79,22 @@ public struct LyricJournalView: View {
                     .foregroundStyle(.secondary)
                 TextField("Search saved lines or tracks…", text: $searchText)
                     .textFieldStyle(.plain)
+                    .accessibilityLabel("Search saved quotes and listening history")
+                if !searchText.isEmpty {
+                    Button {
+                        searchText = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                            .frame(width: 28, height: 28)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear search")
+                }
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            .padding(.vertical, 6)
             .background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.06)))
             .padding(.horizontal, 16)
             .padding(.bottom, 12)
@@ -92,9 +107,27 @@ public struct LyricJournalView: View {
                 historyList
             }
         }
-        .frame(width: 560, height: 460)
+        .frame(width: 580, height: 480)
         .background(Color(red: 0.055, green: 0.055, blue: 0.06))
         .environment(\.colorScheme, .dark)
+        .confirmationDialog("Clear listening history?", isPresented: $confirmClearHistory, titleVisibility: .visible) {
+            Button("Clear History", role: .destructive, action: onClearHistory)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This permanently removes all \(history.count) history entries. Saved lyric quotes are kept.")
+        }
+        .confirmationDialog("Delete saved quote?", isPresented: Binding(
+            get: { pendingDeleteQuoteID != nil },
+            set: { if !$0 { pendingDeleteQuoteID = nil } }
+        ), titleVisibility: .visible) {
+            Button("Delete Quote", role: .destructive) {
+                if let id = pendingDeleteQuoteID {
+                    onDeleteQuote(id)
+                }
+                pendingDeleteQuoteID = nil
+            }
+            Button("Cancel", role: .cancel) { pendingDeleteQuoteID = nil }
+        }
     }
 
     @ViewBuilder
@@ -126,33 +159,44 @@ public struct LyricJournalView: View {
                                     .lineLimit(1)
                             }
                             Spacer(minLength: 8)
-                            HStack(spacing: 6) {
-                                if currentTrackID == quote.trackID {
-                                    Button {
-                                        onSeek(quote.timestamp)
-                                    } label: {
-                                        Image(systemName: "play.circle")
-                                    }
-                                    .help("Jump to timestamp")
-                                    .accessibilityLabel("Jump to timestamp")
+                            HStack(spacing: 4) {
+                                let isCurrent = currentTrackID == quote.trackID
+                                Button {
+                                    onSeek(quote.timestamp)
+                                } label: {
+                                    Image(systemName: "play.circle")
+                                        .frame(width: 28, height: 28)
+                                        .contentShape(Circle())
                                 }
+                                .disabled(!isCurrent)
+                                .opacity(isCurrent ? 1 : 0.35)
+                                .help(isCurrent ? "Jump to timestamp" : "Play this track to jump to timestamp")
+                                .accessibilityLabel(isCurrent ? "Jump to timestamp" : "Jump to timestamp unavailable for inactive track")
+
                                 Button {
                                     onExportQuote(quote)
                                 } label: {
                                     Image(systemName: "square.and.arrow.up")
+                                        .frame(width: 28, height: 28)
+                                        .contentShape(Circle())
                                 }
                                 .help("Export as Lyric Card")
                                 .accessibilityLabel("Export quote as card")
+
+                                Divider().frame(height: 14).overlay(.white.opacity(0.14)).padding(.horizontal, 2)
+
                                 Button(role: .destructive) {
-                                    onDeleteQuote(quote.id)
+                                    pendingDeleteQuoteID = quote.id
                                 } label: {
                                     Image(systemName: "trash")
+                                        .frame(width: 28, height: 28)
+                                        .contentShape(Circle())
                                 }
                                 .help("Delete saved line")
                                 .accessibilityLabel("Delete saved line")
                             }
                             .buttonStyle(.plain)
-                            .foregroundStyle(.white.opacity(0.75))
+                            .foregroundStyle(.white.opacity(0.78))
                         }
                         .padding(12)
                         .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.05)))
@@ -171,7 +215,7 @@ public struct LyricJournalView: View {
                     Image(systemName: "clock")
                         .font(.system(size: 28, weight: .light))
                         .foregroundStyle(.secondary)
-                    Text("No listening history recorded yet.")
+                    Text(history.isEmpty ? "No listening history recorded yet." : "No matches for \"\(searchText)\".")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -185,7 +229,8 @@ public struct LyricJournalView: View {
                                     Text(entry.title)
                                         .font(.system(size: 13.5, weight: .semibold))
                                         .lineLimit(1)
-                                    Text("\(entry.artist) · \(entry.album)")
+                                    let subtitle = entry.album.isEmpty ? entry.artist : "\(entry.artist) · \(entry.album)"
+                                    Text(subtitle)
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
@@ -209,7 +254,7 @@ public struct LyricJournalView: View {
                 Divider().overlay(.white.opacity(0.1))
                 HStack {
                     Spacer()
-                    Button("Clear History", role: .destructive, action: onClearHistory)
+                    Button("Clear History", role: .destructive) { confirmClearHistory = true }
                         .controlSize(.small)
                 }
                 .padding(12)

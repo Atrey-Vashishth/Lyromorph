@@ -9,6 +9,7 @@ public struct FloatingLyricsView: View {
     public let onClose: () -> Void
 
     @State private var isHovered = false
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
 
     public init(
         state: VisualizerFrameState,
@@ -39,6 +40,7 @@ public struct FloatingLyricsView: View {
         let translated: String? = (state.showTranslation && activeIndex != nil)
             ? activeIndex.flatMap { state.translatedLines[$0] }
             : nil
+        let showControls = !config.clickThrough && (isHovered || voiceOverEnabled)
 
         VStack(spacing: 3) {
             Text(activeLine ?? state.playback.track?.title ?? "Play something in Apple Music or Spotify")
@@ -47,72 +49,92 @@ public struct FloatingLyricsView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
 
+            if let romanized, !romanized.isEmpty {
+                Text(romanized)
+                    .font(.system(size: 12.5, weight: .medium, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.78))
+                    .lineLimit(1)
+            }
+
             if let translated, !translated.isEmpty {
                 Text(translated)
                     .font(.system(size: 12.5, weight: .medium, design: .rounded))
-                    .foregroundStyle(artPalette.highlight.swiftUIColor.opacity(0.92))
-                    .lineLimit(1)
-            } else if let romanized, !romanized.isEmpty {
-                Text(romanized)
-                    .font(.system(size: 12.5, weight: .medium, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.72))
+                    .foregroundStyle(artPalette.highlight.swiftUIColor.opacity(0.95))
                     .lineLimit(1)
             }
 
             if let nextLine, !nextLine.isEmpty {
                 Text(nextLine)
                     .font(.system(size: 12.5, weight: .medium, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.52))
+                    .foregroundStyle(.white.opacity(0.68))
                     .lineLimit(1)
             }
 
-            if !config.clickThrough && isHovered {
-                HStack(spacing: 10) {
+            // Reserve compact control strip height so hover never shifts lyric text vertically.
+            HStack(spacing: 4) {
+                if showControls {
+                    Image(systemName: "line.3.horizontal")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.45))
+                        .padding(.trailing, 4)
+                        .accessibilityHidden(true)
                     Button(action: transport.previous) {
                         Image(systemName: "backward.fill")
+                            .frame(width: 28, height: 24)
+                            .contentShape(Rectangle())
                     }
                     .accessibilityLabel("Previous track")
                     Button(action: transport.playPause) {
                         Image(systemName: state.playback.isPlaying ? "pause.fill" : "play.fill")
+                            .frame(width: 28, height: 24)
+                            .contentShape(Rectangle())
                     }
                     .accessibilityLabel(state.playback.isPlaying ? "Pause" : "Play")
                     Button(action: transport.next) {
                         Image(systemName: "forward.fill")
+                            .frame(width: 28, height: 24)
+                            .contentShape(Rectangle())
                     }
                     .accessibilityLabel("Next track")
-                    Divider().frame(height: 12).overlay(.white.opacity(0.2))
+                    Divider().frame(height: 12).overlay(.white.opacity(0.2)).padding(.horizontal, 2)
                     Button(action: onToggleClickThrough) {
-                        Image(systemName: config.clickThrough ? "lock.fill" : "lock.open.fill")
+                        Image(systemName: "lock.open.fill")
+                            .frame(width: 28, height: 24)
+                            .contentShape(Rectangle())
                     }
-                    .help("Enable click-through")
-                    .accessibilityLabel("Toggle click-through")
+                    .help("Lock click-through — turn off via Menu Bar or Settings → Overlays")
+                    .accessibilityLabel("Enable click-through")
                     Button(action: onClose) {
                         Image(systemName: "xmark")
+                            .frame(width: 28, height: 24)
+                            .contentShape(Rectangle())
                     }
                     .help("Hide Floating Lyrics")
                     .accessibilityLabel("Hide Floating Lyrics")
                 }
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.88))
-                .buttonStyle(.plain)
-                .padding(.top, 4)
             }
+            .font(.system(size: 11.5, weight: .semibold))
+            .foregroundStyle(.white.opacity(0.9))
+            .buttonStyle(.plain)
+            .frame(height: config.clickThrough ? 0 : 24)
+            .opacity(showControls ? 1 : 0)
+            .allowsHitTesting(showControls)
         }
         .padding(.horizontal, 22)
-        .padding(.vertical, 10)
+        .padding(.vertical, 9)
         .frame(maxWidth: 680)
         .background(
             ZStack {
                 Capsule(style: .continuous).fill(.ultraThinMaterial)
-                Capsule(style: .continuous).fill(Color(red: 0.04, green: 0.04, blue: 0.045).opacity(0.68))
+                Capsule(style: .continuous).fill(Color(red: 0.04, green: 0.04, blue: 0.045).opacity(0.72))
             }
+            .opacity(config.opacity)
         )
         .overlay(
             Capsule(style: .continuous)
                 .strokeBorder(artPalette.accent.swiftUIColor.opacity(0.38), lineWidth: 1)
         )
         .shadow(color: artPalette.primary.swiftUIColor.opacity(0.28), radius: 18, y: 6)
-        .opacity(config.opacity)
         .onHover { isHovered = $0 }
         .environment(\.colorScheme, .dark)
         .accessibilityElement(children: .contain)

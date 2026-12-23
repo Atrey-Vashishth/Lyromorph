@@ -52,5 +52,32 @@ struct AtelierVisualsTests {
             detectedBPM: 124
         )
         #expect(ImageRenderer(content: DiagnosticsOverlayView(snapshot: diag)).cgImage != nil)
+
+        let cardWithOverride = LyricCardExportSheet(
+            track: track,
+            lyrics: nil,
+            palette: palette,
+            typography: TypographySettings(font: .sfRounded, textScale: 1.0),
+            overrideLines: ["Saved quote line"],
+            onDismiss: {}
+        )
+        #expect(ImageRenderer(content: cardWithOverride).cgImage != nil)
+
+        let stageWithoutControls = VisualizerStageView(
+            state: VisualizerFrameState.presentationFixture(position: 0.5),
+            theme: .constellation,
+            showsDedicatedControls: false,
+            diagnosticsTopPadding: 54,
+            diagnosticsAlignment: .topTrailing
+        )
+        #expect(ImageRenderer(content: stageWithoutControls.frame(width: 400, height: 600)).cgImage != nil)
+
+        let embeddedPanel = VisualSettingsPanel(
+            settings: .constant(AppSettings()),
+            embeddedInSettings: true,
+            onTestLyrics: {},
+            onAdvancedSettings: {}
+        )
+        #expect(ImageRenderer(content: embeddedPanel.frame(width: 660, height: 520)).cgImage != nil)
     }
 }
