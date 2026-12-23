@@ -13,7 +13,7 @@ public struct SystemMonotonicClock: MonotonicClock {
 }
 
 public actor PlaybackSyncEngine: PlaybackSource {
-    public static let driftPollInterval: TimeInterval = 2
+    public static let driftPollInterval: TimeInterval = 0.75
     public static let driftSnapThreshold: TimeInterval = 0.080
 
     public nonisolated let snapshots: AsyncStream<PlaybackSnapshot>
@@ -28,6 +28,7 @@ public actor PlaybackSyncEngine: PlaybackSource {
     private var duration: TimeInterval = 0
     private var pollTask: Task<Void, Never>?
     private var wakeTask: Task<Void, Never>?
+    private var startupResyncTask: Task<Void, Never>?
     private var revision: UInt64 = 0
     private var latestRefreshID: UInt64 = 0
 
@@ -42,6 +43,7 @@ public actor PlaybackSyncEngine: PlaybackSource {
     deinit {
         pollTask?.cancel()
         wakeTask?.cancel()
+        startupResyncTask?.cancel()
         continuation.finish()
     }
 
@@ -65,8 +67,10 @@ public actor PlaybackSyncEngine: PlaybackSource {
     public func stop() {
         pollTask?.cancel()
         wakeTask?.cancel()
+        startupResyncTask?.cancel()
         pollTask = nil
         wakeTask = nil
+        startupResyncTask = nil
     }
 
     public func currentSnapshot() -> PlaybackSnapshot {
@@ -87,6 +91,10 @@ public actor PlaybackSyncEngine: PlaybackSource {
         at time: TimeInterval? = nil
     ) {
         revision &+= 1
+        if track?.persistentID != newTrack?.persistentID || newState != .playing {
+            startupResyncTask?.cancel()
+            startupResyncTask = nil
+        }
         if track?.persistentID != newTrack?.persistentID {
             duration = newTrack?.duration ?? 0
         } else if let newDuration = newTrack?.duration, newDuration > 0 {
@@ -110,7 +118,12 @@ public actor PlaybackSyncEngine: PlaybackSource {
             let receivedAt = clock.now()
             guard revision == startRevision else { return }
             let measuredAt = (requestedAt + receivedAt) * 0.5
-            let drift = measuredPosition - interpolatedPosition(at: measuredAt)
+            let expectedPosition = interpolatedPosition(at: measuredAt)
+            if measuredPosition + 2.0 < expectedPosition && measuredPosition < 5.0 {
+                await refresh()
+                return
+            }
+            let drift = measuredPosition - expectedPosition
             if abs(drift) > Self.driftSnapThreshold {
                 let correctedPosition = measuredPosition + max(0, receivedAt - measuredAt)
                 reanchor(track: track, state: state, position: correctedPosition, at: receivedAt)
@@ -126,24 +139,63 @@ public actor PlaybackSyncEngine: PlaybackSource {
         let requestID = latestRefreshID
         let startRevision = revision
         do {
+            let playerState = try await scripting.playerState()
+            if playerState == .stopped {
+                guard latestRefreshID == requestID, revision == startRevision else { return }
+                reanchor(track: nil, state: .stopped, position: 0)
+                return
+            }
+            let currentTrack = try await scripting.currentTrack()
             let requestedAt = clock.now()
             let position = try await scripting.playerPosition()
             let positionReceivedAt = clock.now()
-            let playerState = try await scripting.playerState()
-            let currentTrack = try await scripting.currentTrack()
-            let committedAt = clock.now()
             guard latestRefreshID == requestID, revision == startRevision else { return }
             let measuredAt = (requestedAt + positionReceivedAt) * 0.5
             let resolvedPosition = playerState == .playing
-                ? position + max(0, committedAt - measuredAt)
+                ? position + max(0, positionReceivedAt - measuredAt)
                 : position
-            reanchor(track: currentTrack, state: playerState, position: resolvedPosition, at: committedAt)
+            reanchor(track: currentTrack, state: playerState, position: resolvedPosition, at: positionReceivedAt)
+            if playerState == .playing, resolvedPosition < 1.0 {
+                scheduleStartupResync()
+            }
         } catch let error as MusicBridgeError where error == .musicNotRunning {
             guard latestRefreshID == requestID, revision == startRevision else { return }
             reanchor(track: nil, state: .stopped, position: 0)
         } catch {
             // Keep the last valid anchor during transient Apple Event failures.
         }
+    }
+
+    private func scheduleStartupResync() {
+        startupResyncTask?.cancel()
+        startupResyncTask = Task { [weak self] in
+            for delay in [Duration.milliseconds(300), Duration.milliseconds(600)] {
+                try? await Task.sleep(for: delay)
+                guard !Task.isCancelled, let self else { return }
+                await self.performDriftCheck()
+            }
+        }
+    }
+
+    public func refreshArtwork() async {
+        guard await scripting.permissionStatus() == .granted else { return }
+        guard let current = track, current.artworkData == nil else { return }
+        let targetID = current.persistentID
+        guard let data = try? await scripting.artworkData(), !data.isEmpty else { return }
+        guard var latest = track, latest.persistentID == targetID, latest.artworkData == nil else { return }
+        latest.artworkData = data
+        track = latest
+        continuation.yield(snapshot(at: clock.now()))
+    }
+
+    public func setArtwork(_ data: Data, forTrackID trackID: String) {
+        guard !data.isEmpty,
+              var latest = track,
+              latest.persistentID == trackID,
+              latest.artworkData == nil else { return }
+        latest.artworkData = data
+        track = latest
+        continuation.yield(snapshot(at: clock.now()))
     }
 
     public func playPause() async throws {
@@ -169,6 +221,19 @@ public actor PlaybackSyncEngine: PlaybackSource {
     public func seek(to seconds: TimeInterval, at time: TimeInterval? = nil) async throws {
         try await scripting.seek(to: seconds)
         reanchor(track: track, state: state, position: seconds, at: time)
+    }
+
+    public func soundVolume() async throws -> Int {
+        try await scripting.soundVolume()
+    }
+
+    public func setSoundVolume(_ volume: Int) async throws {
+        try await scripting.setSoundVolume(min(100, max(0, volume)))
+    }
+
+    public func pause() async throws {
+        try await scripting.pause()
+        await refresh()
     }
 
     private func snapshot(at time: TimeInterval) -> PlaybackSnapshot {

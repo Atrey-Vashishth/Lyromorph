@@ -24,6 +24,18 @@ struct PlayerPresentationState: Hashable {
         nonLyricsMode = .card
     }
 
+    mutating func showImmersive() {
+        mode = .immersive
+        nonLyricsMode = .immersive
+    }
+
+    mutating func showLyrics() {
+        if mode != .lyrics {
+            nonLyricsMode = mode
+        }
+        mode = .lyrics
+    }
+
     mutating func toggleImmersive() {
         switch mode {
         case .card:

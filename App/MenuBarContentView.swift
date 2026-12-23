@@ -171,6 +171,97 @@ struct MenuBarContentView: View {
             }
             Button("Activate Screensaver Now") { model.activateScreensaver() }
             Button("Quick Switcher…") { model.presentQuickSwitcher() }
+                .keyboardShortcut("k", modifiers: .command)
+
+            Divider()
+
+            Menu("Overlays & Desktop") {
+                Toggle("Floating Lyrics Overlay", isOn: Binding(
+                    get: { model.settings.floatingLyrics.isEnabled },
+                    set: { model.settings.floatingLyrics.isEnabled = $0 }
+                ))
+                Toggle("Click-Through Floating Lyrics", isOn: Binding(
+                    get: { model.settings.floatingLyrics.clickThrough },
+                    set: { model.settings.floatingLyrics.clickThrough = $0 }
+                ))
+                .disabled(!model.settings.floatingLyrics.isEnabled)
+                Divider()
+                Toggle("Compact Mini-Player Pill", isOn: Binding(
+                    get: { model.settings.miniPlayer.isEnabled },
+                    set: { model.settings.miniPlayer.isEnabled = $0 }
+                ))
+                Toggle("Float Player on Top", isOn: Binding(
+                    get: { model.settings.miniPlayer.floatPlayerWindowOnTop },
+                    set: { model.settings.miniPlayer.floatPlayerWindowOnTop = $0 }
+                ))
+                Divider()
+                Toggle("Live Desktop Wallpaper", isOn: Binding(
+                    get: { model.settings.desktopWallpaper.isEnabled },
+                    set: { model.settings.desktopWallpaper.isEnabled = $0 }
+                ))
+                Toggle("Track-Change Toast", isOn: Binding(
+                    get: { model.settings.notificationToast.isEnabled },
+                    set: { model.settings.notificationToast.isEnabled = $0 }
+                ))
+                Toggle("Menu-Bar Lyric Ticker", isOn: Binding(
+                    get: { model.settings.showMenuBarLyricTicker },
+                    set: { model.settings.showMenuBarLyricTicker = $0 }
+                ))
+                Toggle("Menu-Bar Live Waveform", isOn: Binding(
+                    get: { model.settings.notificationToast.showMenuBarWaveform },
+                    set: { model.settings.notificationToast.showMenuBarWaveform = $0 }
+                ))
+            }
+
+            Menu("Lyrics & Journal") {
+                Text("Offset: \(formattedLyricOffset(model.currentLyricTimingOffset))")
+                Button("Earlier (-50 ms)") { model.adjustLyricTimingOffset(by: -CachedTrackData.timingOffsetStep) }
+                Button("Later (+50 ms)") { model.adjustLyricTimingOffset(by: CachedTrackData.timingOffsetStep) }
+                Button("Reset Offset") { model.resetLyricTimingOffset() }
+                Divider()
+                Button("Switch Lyrics Version…") { model.presentLyricsVersionPicker() }
+                Button("Tap-to-Time Lyrics…") { model.presentTapToTimeEditor() }
+                Button("Import Lyrics (.lrc/.ttml)…") { presentLyricsImportPanel(for: model) }
+                Divider()
+                Button("Bookmark Current Line") { _ = model.bookmarkCurrentLyricLine() }
+                    .disabled(model.playback.track == nil)
+                Button("Saved Lines & History…") { model.presentLyricJournal() }
+                Button("Export Lyric Card…") { model.presentLyricCardExporter() }
+                Divider()
+                Toggle("Romanized Subtitles", isOn: Binding(
+                    get: { model.settings.showRomanization },
+                    set: { model.settings.showRomanization = $0 }
+                ))
+                Toggle("Live Lyric Translation", isOn: Binding(
+                    get: { model.settings.showLyricTranslation },
+                    set: { model.settings.showLyricTranslation = $0 }
+                ))
+            }
+
+            Menu(sleepTimerMenuTitle) {
+                Button("Off") { model.startSleepTimer(.off) }
+                Divider()
+                ForEach([15, 30, 45, 60], id: \.self) { mins in
+                    Button {
+                        model.startSleepTimer(.minutes(mins))
+                    } label: {
+                        if model.sleepTimerMode == .minutes(mins) {
+                            Label("\(mins) min", systemImage: "checkmark")
+                        } else {
+                            Text("\(mins) min")
+                        }
+                    }
+                }
+                Button {
+                    model.startSleepTimer(.endOfTrack)
+                } label: {
+                    if model.sleepTimerMode == .endOfTrack {
+                        Label("End of Track", systemImage: "checkmark")
+                    } else {
+                        Text("End of Track")
+                    }
+                }
+            }
 
             Divider()
 
@@ -184,31 +275,6 @@ struct MenuBarContentView: View {
                     model.saveCurrentAsSceneProfile(name: "Scene \(count)")
                 }
             }
-
-            Menu("Lyric Sync") {
-                Text("Offset: \(formattedLyricOffset(model.currentLyricTimingOffset))")
-                Divider()
-                Button("Earlier (-50 ms)") { model.adjustLyricTimingOffset(by: -CachedTrackData.timingOffsetStep) }
-                Button("Later (+50 ms)") { model.adjustLyricTimingOffset(by: CachedTrackData.timingOffsetStep) }
-                Button("Reset Offset") { model.resetLyricTimingOffset() }
-                Divider()
-                Button("Import Lyrics (.lrc/.ttml)…") { presentLyricsImportPanel(for: model) }
-            }
-
-            Toggle("Menu-Bar Lyric Ticker", isOn: Binding(
-                get: { model.settings.showMenuBarLyricTicker },
-                set: { model.settings.showMenuBarLyricTicker = $0 }
-            ))
-            Toggle("Romanized Subtitles", isOn: Binding(
-                get: { model.settings.showRomanization },
-                set: { model.settings.showRomanization = $0 }
-            ))
-            Toggle("Diagnostics HUD", isOn: Binding(
-                get: { model.settings.showDiagnosticsHUD },
-                set: { model.settings.showDiagnosticsHUD = $0 }
-            ))
-
-            Divider()
 
             Menu("Style") {
                 ForEach(PresentationCatalog.availableSections, id: \.id) { section in
@@ -228,24 +294,23 @@ struct MenuBarContentView: View {
                 }
             }
 
-            Menu("Display Mode") {
-                ForEach(DisplayMode.allCases, id: \.self) { mode in
-                    Button {
-                        model.selectDisplayMode(mode)
-                    } label: {
-                        if model.settings.displayMode == mode {
-                            Label(displayModeTitle(mode), systemImage: "checkmark")
-                        } else {
-                            Text(displayModeTitle(mode))
-                        }
-                    }
-                }
-            }
-
             Menu("Displays") {
                 let connected = model.displays.connectedDisplays()
                 let labels = DisplayLabeler.labels(for: connected)
                 let config = model.resolvedDisplayConfiguration()
+                Menu("Display Mode") {
+                    ForEach(DisplayMode.allCases, id: \.self) { mode in
+                        Button {
+                            model.selectDisplayMode(mode)
+                        } label: {
+                            if model.settings.displayMode == mode {
+                                Label(displayModeTitle(mode), systemImage: "checkmark")
+                            } else {
+                                Text(displayModeTitle(mode))
+                            }
+                        }
+                    }
+                }
                 Toggle("Mirror Content", isOn: Binding(
                     get: { config.mirrored },
                     set: { actions.setDisplayMirrored($0) }
@@ -301,91 +366,116 @@ struct MenuBarContentView: View {
                 }
             }
 
-            Toggle("Keep Screen Awake", isOn: Binding(
-                get: { model.settings.keepAwakeDuringPlayback },
-                set: { actions.setKeepAwake($0) }
-            ))
-
-            Toggle("Lock screen player", isOn: Binding(
-                get: { model.settings.screensaverPlayerEnabled },
-                set: { actions.setScreensaverPlayerEnabled($0) }
-            ))
-            Text(Self.screensaverHelpText)
-
-            Toggle("Non-lockscreen Visibility", isOn: Binding(
-                get: { model.settings.nonLockscreenVisibility },
-                set: { actions.setNonLockscreenVisibility($0) }
-            ))
-
-            Divider()
-
-            Menu("Font") {
-                ForEach(LyricFontChoice.allCases, id: \.self) { choice in
-                    Button {
-                        actions.selectFont(choice)
-                    } label: {
-                        if model.settings.typography.font == choice {
-                            Label(choice.displayName, systemImage: "checkmark")
-                        } else {
-                            Text(choice.displayName)
+            Menu("Playback & Appearance") {
+                Menu("Playback Source") {
+                    ForEach(PlaybackSourcePreference.allCases, id: \.self) { source in
+                        Button {
+                            model.settings.playbackSource = source
+                        } label: {
+                            if model.settings.playbackSource == source {
+                                Label(source.displayName, systemImage: "checkmark")
+                            } else {
+                                Text(source.displayName)
+                            }
                         }
                     }
                 }
-            }
-
-            Menu("Text Size") {
-                ForEach(Self.textScaleSteps, id: \.self) { scale in
-                    Button {
-                        actions.setTextScale(scale)
-                    } label: {
-                        let label = "\(Int((scale * 100).rounded()))%"
-                        if abs(model.settings.typography.textScale - scale) < 0.01 {
-                            Label(label, systemImage: "checkmark")
-                        } else {
-                            Text(label)
-                        }
-                    }
-                }
-                Divider()
-                Button("Reset Text Size") { actions.resetTextScale() }
-            }
-
-            Menu("Colors") {
-                Toggle("Auto Sync", isOn: Binding(
-                    get: { model.settings.autoSyncColors },
-                    set: { actions.setAutoSyncColors($0) }
+                Toggle("Smart Auto-Theme by Energy", isOn: Binding(
+                    get: { model.settings.autoThemeByEnergy },
+                    set: { model.settings.autoThemeByEnergy = $0 }
+                ))
+                Toggle("Theme Rotation Deck", isOn: Binding(
+                    get: { model.settings.themeRotation.isEnabled },
+                    set: { model.settings.themeRotation.isEnabled = $0 }
                 ))
                 Divider()
-                Menu("Lyric Text") {
-                    ForEach(Self.colorPresets, id: \.name) { preset in
-                        Button(preset.name) { actions.setLyricTextOverride(preset.color) }
-                    }
-                }
-                Menu("Highlight") {
-                    ForEach(Self.colorPresets, id: \.name) { preset in
-                        Button(preset.name) { actions.setHighlightOverride(preset.color) }
-                    }
-                }
-                Menu("Secondary Text") {
-                    ForEach(Self.colorPresets, id: \.name) { preset in
-                        Button(preset.name) { actions.setSecondaryTextOverride(preset.color) }
-                    }
-                }
+                Toggle("Keep Screen Awake", isOn: Binding(
+                    get: { model.settings.keepAwakeDuringPlayback },
+                    set: { actions.setKeepAwake($0) }
+                ))
+                Toggle("Lock Screen Player", isOn: Binding(
+                    get: { model.settings.screensaverPlayerEnabled },
+                    set: { actions.setScreensaverPlayerEnabled($0) }
+                ))
+                Toggle("Non-Lockscreen Visibility", isOn: Binding(
+                    get: { model.settings.nonLockscreenVisibility },
+                    set: { actions.setNonLockscreenVisibility($0) }
+                ))
+                Toggle("Diagnostics HUD", isOn: Binding(
+                    get: { model.settings.showDiagnosticsHUD },
+                    set: { model.settings.showDiagnosticsHUD = $0 }
+                ))
                 Divider()
-                Button("Open Color Wheel…") { model.presentGlowSettings() }
-                Button("Reset Colors") { actions.resetColors() }
+                Menu("Font") {
+                    ForEach(LyricFontChoice.allCases, id: \.self) { choice in
+                        Button {
+                            actions.selectFont(choice)
+                        } label: {
+                            if model.settings.typography.font == choice {
+                                Label(choice.displayName, systemImage: "checkmark")
+                            } else {
+                                Text(choice.displayName)
+                            }
+                        }
+                    }
+                }
+                Menu("Text Size") {
+                    ForEach(Self.textScaleSteps, id: \.self) { scale in
+                        Button {
+                            actions.setTextScale(scale)
+                        } label: {
+                            let label = "\(Int((scale * 100).rounded()))%"
+                            if abs(model.settings.typography.textScale - scale) < 0.01 {
+                                Label(label, systemImage: "checkmark")
+                            } else {
+                                Text(label)
+                            }
+                        }
+                    }
+                    Divider()
+                    Button("Reset Text Size") { actions.resetTextScale() }
+                }
+                Menu("Colors") {
+                    Toggle("Auto Sync", isOn: Binding(
+                        get: { model.settings.autoSyncColors },
+                        set: { actions.setAutoSyncColors($0) }
+                    ))
+                    Divider()
+                    Menu("Lyric Text") {
+                        ForEach(Self.colorPresets, id: \.name) { preset in
+                            Button(preset.name) { actions.setLyricTextOverride(preset.color) }
+                        }
+                    }
+                    Menu("Highlight") {
+                        ForEach(Self.colorPresets, id: \.name) { preset in
+                            Button(preset.name) { actions.setHighlightOverride(preset.color) }
+                        }
+                    }
+                    Menu("Secondary Text") {
+                        ForEach(Self.colorPresets, id: \.name) { preset in
+                            Button(preset.name) { actions.setSecondaryTextOverride(preset.color) }
+                        }
+                    }
+                    Divider()
+                    Button("Open Color Wheel…") { model.presentGlowSettings() }
+                    Button("Reset Colors") { actions.resetColors() }
+                }
             }
 
             Divider()
 
             Button("Visual Settings…") { model.presentGlowSettings() }
-            Button("Check for Updates…") { actions.checkForUpdates() }
-            Button("License…") { actions.showLicense() }
             Button("Settings…") { actions.openSettingsAction() }
-            Button("Permission Setup…") { actions.openPermissionSetup() }
-            Button("Report a Bug") { actions.reportBug() }
+                .keyboardShortcut(",", modifiers: .command)
+            Menu("Help & App") {
+                Button("Permission Setup…") { actions.openPermissionSetup() }
+                Button("Check for Updates…") { actions.checkForUpdates() }
+                Button("License…") { actions.showLicense() }
+                Button("Report a Bug") { actions.reportBug() }
+            }
             Divider()
             Button("Quit Lyromorph") { actions.quitApp() }
+                .keyboardShortcut("q", modifiers: .command)
         }
     }
 
@@ -397,8 +487,15 @@ struct MenuBarContentView: View {
             Button("Previous Track", action: model.transportActions().previous)
             Button("Next Track", action: model.transportActions().next)
         } else {
-            Text("Play something in Apple Music")
+            Text("Play something in Apple Music or Spotify")
         }
+    }
+
+    private var sleepTimerMenuTitle: String {
+        if let remaining = model.sleepTimerRemainingSeconds {
+            return "Sleep Timer (\(SleepTimerPolicy.formattedRemaining(remaining)))"
+        }
+        return model.sleepTimerMode == .endOfTrack ? "Sleep Timer (End of Track)" : "Sleep Timer"
     }
 
     private func displayModeTitle(_ mode: DisplayMode) -> String {

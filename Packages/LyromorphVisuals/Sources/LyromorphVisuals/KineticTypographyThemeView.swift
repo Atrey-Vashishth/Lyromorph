@@ -41,7 +41,7 @@ public struct KineticTypographyThemeView: VisualizerTheme {
                 .accessibilityElement(children: .combine)
                 .transition(.opacity)
             } else {
-                VisualEmptyState(quality: state.lyrics?.quality, palette: state.palette, hasTrack: state.playback.track != nil)
+                VisualEmptyState(quality: state.lyrics?.quality, palette: state.resolvedArtworkPalette, hasTrack: state.playback.track != nil)
             }
         }
     }

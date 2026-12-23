@@ -41,6 +41,7 @@ struct VisualizerWindowView: View {
                 }
             } else if isScreensaver && !model.settings.screensaverPlayerEnabled {
                 Color.black.ignoresSafeArea()
+                    .accessibilityLabel("Lyromorph screensaver")
             } else {
                 VisualizerStageView(
                     state: frame,
@@ -56,6 +57,7 @@ struct VisualizerWindowView: View {
                     isActive: model.isVisible,
                     motionPaused: model.settings.ambientMotionPaused,
                     displayMode: model.settings.displayMode,
+                    showsDedicatedControls: !isScreensaver,
                     onDisplayModeSelected: { mode in Task { @MainActor in model.selectDisplayMode(mode) } },
                     onThemeSelected: { theme in Task { @MainActor in model.setDisplayTheme(theme, for: context.displayID) } },
                     onToggleClock: { Task { @MainActor in model.settings.showsClock.toggle() } },
@@ -68,6 +70,11 @@ struct VisualizerWindowView: View {
                 ).swiftUIColor)
             }
         }
+        .environment(\.colorScheme, .dark)
+        .modifier(ConditionalLyricTranslationModifier(
+            model: model,
+            isEnabled: !model.isPlayerWindowVisible && !model.settings.floatingLyrics.isEnabled
+        ))
         .onAppear { model.systemReduceMotion = reduceMotion }
         .onChange(of: reduceMotion) { _, newValue in model.systemReduceMotion = newValue }
     }

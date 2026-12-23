@@ -57,7 +57,7 @@ final class VisualPipelineTests: XCTestCase {
         )
         XCTAssertEqual(
             VisualEmptyStateCopy.message(quality: nil, hasTrack: false),
-            "Play something in Apple Music"
+            "Play something in Apple Music or Spotify"
         )
     }
 

@@ -9,7 +9,8 @@ final class DisplayOrchestrator {
     private var windows: [NSWindow] = []
     private var closeHandlers: [WindowCloseHandler] = []
     private var previousState: WindowLifecycleState = .menuBarIdle
-    private var screenObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var screenObserver: NSObjectProtocol?
+    private var isCursorHidden = false
 
     var displayProvider: @MainActor () -> [DisplayDescriptor] = DisplayOrchestrator.systemDisplays
 
@@ -22,6 +23,24 @@ final class DisplayOrchestrator {
         ) { [weak self] _ in
             Task { @MainActor in self?.rebuildForScreenChange() }
         }
+    }
+
+    deinit {
+        if let screenObserver {
+            NotificationCenter.default.removeObserver(screenObserver)
+        }
+    }
+
+    private func hideCursorIfNeeded() {
+        guard !isCursorHidden else { return }
+        NSCursor.hide()
+        isCursorHidden = true
+    }
+
+    private func unhideCursorIfNeeded() {
+        guard isCursorHidden else { return }
+        NSCursor.unhide()
+        isCursorHidden = false
     }
 
     func connectedDisplays() -> [DisplayDescriptor] {
@@ -111,7 +130,7 @@ final class DisplayOrchestrator {
     func hideDedicated() {
         closeAllWindows(animated: true)
         model?.setLifecycle(.menuBarIdle)
-        NSCursor.unhide()
+        unhideCursorIfNeeded()
     }
 
     func activateScreensaver() {
@@ -144,25 +163,24 @@ final class DisplayOrchestrator {
                 ),
                 safeArea: Self.safeArea(for: screen)
             )
-            createWindow(on: screen, context: context, level: .screenSaver)
+            createWindow(on: screen, context: context, level: .screenSaver, initialAlpha: 0)
         }
         model.setLifecycle(.screensaverActive)
         for window in windows {
-            window.alphaValue = 0
             window.orderFrontRegardless()
             NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.45
+                context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.45
                 window.animator().alphaValue = 1
             }
         }
-        NSCursor.hide()
+        hideCursorIfNeeded()
         model.idleScreensaver.resetMouseOrigin()
     }
 
     func dismissScreensaver() {
         guard model?.lifecycle == .screensaverActive else { return }
         closeAllWindows(animated: true)
-        NSCursor.unhide()
+        unhideCursorIfNeeded()
         let restore = previousState
         previousState = .menuBarIdle
         switch restore {
@@ -177,7 +195,7 @@ final class DisplayOrchestrator {
         }
     }
 
-    private func createWindow(on screen: NSScreen, context: DisplayRenderContext, level: NSWindow.Level) {
+    private func createWindow(on screen: NSScreen, context: DisplayRenderContext, level: NSWindow.Level, initialAlpha: CGFloat = 1) {
         guard let model else { return }
         let window = VisualizerWindow(
             contentRect: screen.frame,
@@ -187,17 +205,19 @@ final class DisplayOrchestrator {
             screen: screen
         )
         window.level = level
+        window.appearance = NSAppearance(named: .darkAqua)
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         window.isOpaque = false
         window.backgroundColor = .clear
         window.hasShadow = false
+        window.alphaValue = initialAlpha
         window.isReleasedWhenClosed = false
         window.contentViewController = NSHostingController(
             rootView: VisualizerWindowView(model: model, context: context)
         )
         window.setFrame(screen.frame, display: true)
-        let handler = WindowCloseHandler { [weak self] in
-            self?.windowDidClose()
+        let handler = WindowCloseHandler { [weak self] closingWindow in
+            self?.windowDidClose(closingWindow)
         }
         window.delegate = handler
         closeHandlers.append(handler)
@@ -205,8 +225,11 @@ final class DisplayOrchestrator {
         window.orderFrontRegardless()
     }
 
-    private func windowDidClose() {
-        windows.removeAll { !$0.isVisible }
+    private func windowDidClose(_ closingWindow: NSWindow) {
+        if let index = windows.firstIndex(where: { $0 === closingWindow }) {
+            let window = windows.remove(at: index)
+            closeHandlers.removeAll { $0 === window.delegate }
+        }
         if windows.isEmpty, model?.lifecycle != .screensaverActive {
             model?.setLifecycle(.menuBarIdle)
         }
@@ -233,6 +256,7 @@ final class DisplayOrchestrator {
 
     func rebuildForScreenChange() {
         guard let model else { return }
+        model.handleScreenParametersChanged()
         switch model.lifecycle {
         case .dedicatedSingle, .dedicatedSplit, .dedicatedMirrored:
             if model.settings.nonLockscreenVisibility {
@@ -307,7 +331,10 @@ private final class VisualizerWindow: NSWindow {
 }
 
 private final class WindowCloseHandler: NSObject, NSWindowDelegate {
-    let onClose: () -> Void
-    init(onClose: @escaping () -> Void) { self.onClose = onClose }
-    func windowWillClose(_ notification: Notification) { onClose() }
+    let onClose: (NSWindow) -> Void
+    init(onClose: @escaping (NSWindow) -> Void) { self.onClose = onClose }
+    func windowWillClose(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow else { return }
+        onClose(window)
+    }
 }

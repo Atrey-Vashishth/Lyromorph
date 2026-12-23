@@ -53,6 +53,11 @@ public struct LyricsCoordinator: Sendable {
     public func clearAppleTokenWarning() async {
         await status.clearAppleTokenWarning()
     }
+
+    public func searchCandidates(for track: TrackMetadata) async -> [LyricsCandidate] {
+        let lrclib = providers.compactMap { $0 as? LRCLIBProvider }.first ?? LRCLIBProvider()
+        return (try? await lrclib.searchCandidates(for: track)) ?? []
+    }
 }
 
 private actor HybridProviderStatus {

@@ -3,17 +3,21 @@ import LyromorphCore
 
 public struct VisualSettingsPanel: View {
     @Binding public var settings: AppSettings
+    public var embeddedInSettings: Bool
     public var onTestLyrics: @Sendable () -> Void
     public var onAdvancedSettings: @Sendable () -> Void
 
     @State private var selectedColorRole: ColorOverrideRole = .lyricText
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(
         settings: Binding<AppSettings>,
+        embeddedInSettings: Bool = false,
         onTestLyrics: @escaping @Sendable () -> Void,
         onAdvancedSettings: @escaping @Sendable () -> Void
     ) {
         self._settings = settings
+        self.embeddedInSettings = embeddedInSettings
         self.onTestLyrics = onTestLyrics
         self.onAdvancedSettings = onAdvancedSettings
     }
@@ -31,27 +35,53 @@ public struct VisualSettingsPanel: View {
 
     public var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                header
-                typographySection
-                Divider()
-                colorsSection
-                Divider()
-                displayTogglesSection
-                Divider()
-                EdgeGlowControlsView(config: $settings.edgeGlow)
-                Divider()
-                footerActions
+            VStack(alignment: .leading, spacing: 14) {
+                if !embeddedInSettings {
+                    header
+                }
+                sectionCard { typographySection }
+                sectionCard { colorsSection }
+                sectionCard { displayTogglesSection }
+                sectionCard { EdgeGlowControlsView(config: $settings.edgeGlow) }
+                if !embeddedInSettings {
+                    footerActions
+                }
             }
-            .padding(18)
+            .padding(embeddedInSettings ? 8 : 16)
         }
-        .frame(minWidth: 320, idealWidth: 356, maxWidth: 420)
-        .background(.regularMaterial)
+        .frame(
+            minWidth: embeddedInSettings ? nil : 332,
+            idealWidth: embeddedInSettings ? nil : 364,
+            maxWidth: embeddedInSettings ? .infinity : 420
+        )
+        .background(embeddedInSettings ? AnyShapeStyle(Color.clear) : AnyShapeStyle(.regularMaterial))
+    }
+
+    private func sectionCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        content()
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(.primary.opacity(0.045))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(.primary.opacity(0.09), lineWidth: 0.75)
+            )
     }
 
     private var header: some View {
-        HStack {
-            Label("Visual Settings", systemImage: "slider.horizontal.3")
+        HStack(spacing: 10) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.accentColor.opacity(0.16))
+                    .frame(width: 28, height: 28)
+                Image(systemName: "slider.horizontal.3")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.accentColor)
+            }
+            Text("Visual Settings")
                 .font(.system(size: 16, weight: .semibold))
             Spacer()
             Button("Test Lyrics", action: onTestLyrics)
@@ -59,13 +89,14 @@ public struct VisualSettingsPanel: View {
                 .controlSize(.small)
                 .accessibilityLabel("Test Lyrics")
         }
+        .padding(.bottom, 2)
     }
 
     private var typographySection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Typography")
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Typography", systemImage: "textformat")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.primary.opacity(0.88))
 
             Picker("Font", selection: Binding(
                 get: { settings.typography.font },
@@ -77,20 +108,24 @@ public struct VisualSettingsPanel: View {
             }
             .accessibilityLabel("Lyric font")
 
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
                     Text("Text Size")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(.secondary)
                     Spacer()
                     Text("\(Int((settings.typography.textScale * 100).rounded()))%")
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 11, weight: .medium, design: .monospaced))
+                        .monospacedDigit()
+                        .foregroundStyle(.primary.opacity(0.85))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(.primary.opacity(0.08)))
                     Button("Reset") {
                         Self.resetTextScale(in: &settings)
                     }
                     .buttonStyle(.borderless)
-                    .font(.caption)
+                    .font(.caption.weight(.medium))
                     .accessibilityLabel("Reset text size")
                 }
                 Slider(
@@ -109,17 +144,17 @@ public struct VisualSettingsPanel: View {
     }
 
     private var colorsSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Colors")
+                Label("Colors", systemImage: "paintpalette")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary.opacity(0.88))
                 Spacer()
                 Button("Reset Colors") {
                     Self.resetColors(in: &settings)
                 }
                 .buttonStyle(.borderless)
-                .font(.caption)
+                .font(.caption.weight(.medium))
                 .accessibilityLabel("Reset Colors")
             }
 
@@ -138,15 +173,20 @@ public struct VisualSettingsPanel: View {
                 color: colorBinding(for: selectedColorRole),
                 label: selectedColorRole.title
             )
-            .opacity(settings.autoSyncColors ? 0.75 : 1)
+            .opacity(settings.autoSyncColors ? 0.78 : 1)
+            if settings.autoSyncColors {
+                Text("Dragging the wheel switches Auto Sync off and saves a custom color.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 
     private var displayTogglesSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Playback Visuals")
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Playback Visuals", systemImage: "sparkles.tv")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.primary.opacity(0.88))
             Picker("Background", selection: Binding(
                 get: { settings.backgroundMode },
                 set: { newMode in
@@ -161,16 +201,26 @@ public struct VisualSettingsPanel: View {
             .accessibilityLabel("Background mode")
             Toggle("Show Clock", isOn: $settings.showsClock)
             Toggle("Pause Ambient Motion", isOn: $settings.ambientMotionPaused)
+                .disabled(reduceMotion)
+            if reduceMotion {
+                Text("Ambient motion is paused by macOS Reduce Motion settings.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 
     private var footerActions: some View {
         HStack {
-            Button("Advanced Settings…", action: onAdvancedSettings)
-                .buttonStyle(.link)
-                .accessibilityLabel("Open Advanced Settings")
+            Button(action: onAdvancedSettings) {
+                Label("Advanced Settings…", systemImage: "gearshape")
+                    .font(.caption.weight(.medium))
+            }
+            .buttonStyle(.link)
+            .accessibilityLabel("Open Advanced Settings")
             Spacer()
         }
+        .padding(.horizontal, 4)
     }
 
     private func colorBinding(for role: ColorOverrideRole) -> Binding<HSVColor> {

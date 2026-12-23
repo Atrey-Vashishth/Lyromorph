@@ -81,7 +81,7 @@ public struct ConstellationThemeView: VisualizerTheme {
                     showsClock: state.showsClock,
                     edgeThickness: state.edgeGlow.thickness
                 )
-                TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !state.allowsAmbientMotion)) { context in
+                TimelineView(.animation(minimumInterval: state.targetFPS <= 30 ? 1.0 / 30.0 : 1.0 / 60.0, paused: !state.allowsAmbientMotion)) { context in
                     Canvas { graphics, size in
                         drawStars(
                             graphics: graphics,
@@ -96,7 +96,7 @@ public struct ConstellationThemeView: VisualizerTheme {
                 .accessibilityLabel(line.text)
                 .transition(.opacity)
             } else {
-                VisualEmptyState(quality: state.lyrics?.quality, palette: state.palette, hasTrack: state.playback.track != nil)
+                VisualEmptyState(quality: state.lyrics?.quality, palette: state.resolvedArtworkPalette, hasTrack: state.playback.track != nil)
             }
         }
     }

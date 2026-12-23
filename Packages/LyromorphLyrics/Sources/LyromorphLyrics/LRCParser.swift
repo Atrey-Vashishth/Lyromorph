@@ -146,7 +146,7 @@ public enum WordTimingInterpolator {
         let totalWeight = weights.reduce(0, +)
         let available = max(0.05, end - start)
         let trailingHold = min(0.8, available * 0.15)
-        let nominal = totalWeight * 0.085 + trailingHold
+        let nominal = totalWeight * 0.065 + trailingHold
         let vocalSpan = min(available, nominal)
         let allocatable = max(0.025, vocalSpan - trailingHold)
         var cursor = start

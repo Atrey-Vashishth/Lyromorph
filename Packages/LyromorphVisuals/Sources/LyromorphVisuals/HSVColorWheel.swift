@@ -30,7 +30,7 @@ public struct HSVColorWheel: View {
                         .frame(height: 28)
                         .overlay(
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .stroke(.white.opacity(0.25), lineWidth: 1)
+                                .stroke(.primary.opacity(0.24), lineWidth: 1)
                         )
                         .accessibilityLabel("\(label) preview \(color.hexString)")
 
@@ -51,15 +51,17 @@ public struct HSVColorWheel: View {
                             }
                     }
 
-                    HStack(spacing: 6) {
+                    HStack(spacing: 4) {
                         ForEach(Self.swatches, id: \.name) { swatch in
                             Button {
                                 color = HSVColor(rgb: swatch.color)
                             } label: {
                                 Circle()
                                     .fill(swatch.color.swiftUIColor)
-                                    .frame(width: 18, height: 18)
-                                    .overlay(Circle().stroke(.white.opacity(0.35), lineWidth: 1))
+                                    .frame(width: 20, height: 20)
+                                    .overlay(Circle().stroke(.primary.opacity(0.28), lineWidth: 1))
+                                    .frame(width: 28, height: 28)
+                                    .contentShape(Circle())
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("\(swatch.name) preset for \(label)")
@@ -122,7 +124,7 @@ public struct HSVColorWheel: View {
                     )
                     .clipShape(Circle())
                 )
-                .overlay(Circle().stroke(.white.opacity(0.25), lineWidth: 1))
+                .overlay(Circle().stroke(.primary.opacity(0.24), lineWidth: 1))
 
             Circle()
                 .fill(color.rgb.swiftUIColor)

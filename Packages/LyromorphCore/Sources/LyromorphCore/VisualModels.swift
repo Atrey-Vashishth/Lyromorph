@@ -66,6 +66,14 @@ public struct ColorPalette: Codable, Hashable, Sendable {
         deepBackground: RGBColor(red: 0.015, green: 0.018, blue: 0.035)
     )
 
+    public static let neutral = ColorPalette(
+        primary: RGBColor(red: 0.68, green: 0.68, blue: 0.70),
+        secondary: RGBColor(red: 0.38, green: 0.38, blue: 0.40),
+        accent: RGBColor(red: 0.86, green: 0.86, blue: 0.88),
+        deepBackground: RGBColor(red: 0.035, green: 0.035, blue: 0.038),
+        highlight: RGBColor(red: 0.94, green: 0.94, blue: 0.96)
+    )
+
     public func applyingOverrides(
         autoSync: Bool,
         lyricText: RGBColor?,
@@ -184,6 +192,7 @@ public struct VisualizerFrameState: Sendable {
     public var lyrics: TimedTrackLyrics?
     public var enrichment: TrackEnrichment?
     public var palette: ColorPalette
+    public var artworkPalette: ColorPalette?
     public var edgeGlow: EdgeGlowConfig
     public var viewport: ViewportSize
     public var showsClock: Bool
@@ -192,9 +201,16 @@ public struct VisualizerFrameState: Sendable {
     public var backgroundMode: BackgroundMode
     public var safeArea: DisplaySafeArea
     public var showRomanization: Bool
+    public var showTranslation: Bool
+    public var translatedLines: [Int: String]
     public var showDiagnosticsHUD: Bool
     public var diagnostics: DiagnosticsSnapshot?
     public var targetFPS: Int
+    public var detectedBPM: Double?
+
+    public var resolvedArtworkPalette: ColorPalette {
+        artworkPalette ?? palette
+    }
 
     public init(
         playback: PlaybackSnapshot,
@@ -202,6 +218,7 @@ public struct VisualizerFrameState: Sendable {
         lyrics: TimedTrackLyrics? = nil,
         enrichment: TrackEnrichment? = nil,
         palette: ColorPalette = .fallback,
+        artworkPalette: ColorPalette? = nil,
         edgeGlow: EdgeGlowConfig = EdgeGlowConfig(),
         viewport: ViewportSize,
         showsClock: Bool = true,
@@ -210,15 +227,19 @@ public struct VisualizerFrameState: Sendable {
         backgroundMode: BackgroundMode = .ambientMesh,
         safeArea: DisplaySafeArea = .zero,
         showRomanization: Bool = false,
+        showTranslation: Bool = false,
+        translatedLines: [Int: String] = [:],
         showDiagnosticsHUD: Bool = false,
         diagnostics: DiagnosticsSnapshot? = nil,
-        targetFPS: Int = 60
+        targetFPS: Int = 60,
+        detectedBPM: Double? = nil
     ) {
         self.playback = playback
         self.audio = audio
         self.lyrics = lyrics
         self.enrichment = enrichment
         self.palette = palette
+        self.artworkPalette = artworkPalette
         self.edgeGlow = edgeGlow
         self.viewport = viewport
         self.showsClock = showsClock
@@ -227,8 +248,11 @@ public struct VisualizerFrameState: Sendable {
         self.backgroundMode = backgroundMode
         self.safeArea = safeArea
         self.showRomanization = showRomanization
+        self.showTranslation = showTranslation
+        self.translatedLines = translatedLines
         self.showDiagnosticsHUD = showDiagnosticsHUD
         self.diagnostics = diagnostics
         self.targetFPS = min(120, max(0, targetFPS))
+        self.detectedBPM = detectedBPM.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
     }
 }

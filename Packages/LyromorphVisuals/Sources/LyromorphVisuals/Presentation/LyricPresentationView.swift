@@ -18,7 +18,7 @@ public struct LyricPresentationView: View {
             } else {
                 VisualEmptyState(
                     quality: state.lyrics?.quality,
-                    palette: state.palette,
+                    palette: state.resolvedArtworkPalette,
                     hasTrack: state.playback.track != nil
                 )
             }

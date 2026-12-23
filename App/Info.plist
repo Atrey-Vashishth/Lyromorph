@@ -29,10 +29,23 @@
     <key>LSUIElement</key>
     <true/>
     <key>NSAppleEventsUsageDescription</key>
-    <string>Lyromorph reads and controls Apple Music playback to synchronize your visualizer.</string>
+    <string>Lyromorph reads and controls Apple Music and Spotify playback to synchronize your visualizer.</string>
     <key>NSAudioCaptureUsageDescription</key>
     <string>Lyromorph analyzes only Apple Music audio to drive reactive visuals. Denying access enables ambient fallback.</string>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>CFBundleURLName</key>
+            <string>com.lyromorph.music.deeplink</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>lyromorph</string>
+            </array>
+        </dict>
+    </array>
 </dict>
 </plist>

@@ -29,17 +29,59 @@ public protocol MusicScripting: Sendable {
     func previousTrack() async throws
     func seek(to seconds: TimeInterval) async throws
     func setFavorited(_ favorited: Bool, forTrackID trackID: String) async throws
+    func soundVolume() async throws -> Int
+    func setSoundVolume(_ volume: Int) async throws
+    func pause() async throws
 }
 
 public extension MusicScripting {
     func setFavorited(_ favorited: Bool, forTrackID trackID: String) async throws {
         throw MusicBridgeError.unavailable
     }
+
+    func soundVolume() async throws -> Int {
+        throw MusicBridgeError.unavailable
+    }
+
+    func setSoundVolume(_ volume: Int) async throws {
+        throw MusicBridgeError.unavailable
+    }
+
+    func pause() async throws {
+        throw MusicBridgeError.unavailable
+    }
+}
+
+internal final class ScriptingErrorDelegate: NSObject, SBApplicationDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private var capturedError: Error?
+
+    func reset() {
+        lock.lock()
+        capturedError = nil
+        lock.unlock()
+    }
+
+    func takeError() -> Error? {
+        lock.lock()
+        defer { lock.unlock() }
+        let error = capturedError
+        capturedError = nil
+        return error
+    }
+
+    func eventDidFail(_ event: UnsafePointer<AppleEvent>, withError error: Error) -> Any? {
+        lock.lock()
+        capturedError = error
+        lock.unlock()
+        return nil
+    }
 }
 
 public actor MusicScriptingClient: MusicScripting {
     public static let musicBundleIdentifier = "com.apple.Music"
 
+    private let errorDelegate = ScriptingErrorDelegate()
     private var cachedArtwork: [String: Data] = [:]
     private var artworkLRU: [String] = []
     private let artworkCacheLimit = 25
@@ -98,12 +140,21 @@ public actor MusicScriptingClient: MusicScripting {
         try withPermission {
             let app = try runningApplication()
             guard let object = app.value(forKey: "currentTrack") as? SBObject else { return nil }
-            let id = string(object.value(forKey: "persistentID")) ?? UUID().uuidString
+            let rawID = string(object.value(forKey: "persistentID"))?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let rawTitle = string(object.value(forKey: "name"))?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let hasID = rawID.map { !$0.isEmpty } ?? false
+            let hasTitle = rawTitle.map { !$0.isEmpty } ?? false
+            guard hasID || hasTitle else { return nil }
+
+            let title = hasTitle ? rawTitle! : "Unknown Track"
+            let artist = string(object.value(forKey: "artist"))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "Unknown Artist"
+            let album = string(object.value(forKey: "album"))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "Unknown Album"
+            let id = hasID ? rawID! : "fallback:\(title)|\(artist)|\(album)"
             var track = TrackMetadata(
                 persistentID: id,
-                title: string(object.value(forKey: "name")) ?? "Unknown Track",
-                artist: string(object.value(forKey: "artist")) ?? "Unknown Artist",
-                album: string(object.value(forKey: "album")) ?? "Unknown Album",
+                title: title,
+                artist: artist.isEmpty ? "Unknown Artist" : artist,
+                album: album.isEmpty ? "Unknown Album" : album,
                 duration: number(object.value(forKey: "duration")) ?? 0,
                 artworkData: cachedArtwork[id],
                 isFavorited: boolean(object.value(forKey: "favorited"))
@@ -122,19 +173,19 @@ public actor MusicScriptingClient: MusicScripting {
 
     public func playPause() async throws {
         try withPermission {
-            _ = try runningApplication().perform(Selector(("playpause")))
+            _ = try runningApplication().perform(NSSelectorFromString("playpause"))
         }
     }
 
     public func nextTrack() async throws {
         try withPermission {
-            _ = try runningApplication().perform(Selector(("nextTrack")))
+            _ = try runningApplication().perform(NSSelectorFromString("nextTrack"))
         }
     }
 
     public func previousTrack() async throws {
         try withPermission {
-            _ = try runningApplication().perform(Selector(("previousTrack")))
+            _ = try runningApplication().perform(NSSelectorFromString("previousTrack"))
         }
     }
 
@@ -155,6 +206,29 @@ public actor MusicScriptingClient: MusicScripting {
         }
     }
 
+    public func soundVolume() async throws -> Int {
+        try withPermission {
+            let app = try runningApplication()
+            guard let value = number(app.value(forKey: "soundVolume")) else {
+                throw MusicBridgeError.unavailable
+            }
+            return min(100, max(0, Int(value.rounded())))
+        }
+    }
+
+    public func setSoundVolume(_ volume: Int) async throws {
+        try withPermission {
+            let clamped = min(100, max(0, volume))
+            try runningApplication().setValue(clamped, forKey: "soundVolume")
+        }
+    }
+
+    public func pause() async throws {
+        try withPermission {
+            _ = try runningApplication().perform(NSSelectorFromString("pause"))
+        }
+    }
+
     private func runningApplication() throws -> SBApplication {
         guard !NSRunningApplication.runningApplications(withBundleIdentifier: Self.musicBundleIdentifier).isEmpty else {
             throw MusicBridgeError.musicNotRunning
@@ -162,12 +236,18 @@ public actor MusicScriptingClient: MusicScripting {
         guard let app = SBApplication(bundleIdentifier: Self.musicBundleIdentifier) else {
             throw MusicBridgeError.unavailable
         }
+        app.delegate = errorDelegate
         return app
     }
 
     private func withPermission<T>(_ operation: () throws -> T) throws -> T {
+        errorDelegate.reset()
         do {
             let result = try operation()
+            if let error = errorDelegate.takeError() as NSError?, error.code == -1743 {
+                lastPermissionStatus = .denied
+                throw MusicBridgeError.automationDenied
+            }
             lastPermissionStatus = .granted
             return result
         } catch let error as NSError where error.code == -1743 {
@@ -180,7 +260,52 @@ public actor MusicScriptingClient: MusicScripting {
         guard let artworks = track.value(forKey: "artworks") as? SBElementArray,
               artworks.count > 0,
               let artwork = artworks.object(at: 0) as? SBObject else { return nil }
-        return artwork.value(forKey: "rawData") as? Data
+        let rawDataValue = artwork.value(forKey: "rawData")
+        let dataValue = artwork.value(forKey: "data")
+        return Self.extractArtworkData(rawDataValue: rawDataValue, dataValue: dataValue)
+    }
+
+    internal static func extractArtworkData(rawDataValue: Any?, dataValue: Any?) -> Data? {
+        if let bytes = decodeImageData(from: rawDataValue) {
+            return bytes
+        }
+        return decodeImageData(from: dataValue)
+    }
+
+    private static func decodeImageData(from value: Any?) -> Data? {
+        let unwrapped: Any?
+        if let sb = value as? SBObject {
+            unwrapped = sb.get()
+        } else {
+            unwrapped = value
+        }
+        guard let unwrapped else { return nil }
+        if let data = unwrapped as? Data, !data.isEmpty, NSImage(data: data) != nil {
+            return data
+        }
+        if let descriptor = unwrapped as? NSAppleEventDescriptor {
+            let data = descriptor.data
+            if !data.isEmpty, NSImage(data: data) != nil {
+                return data
+            }
+        }
+        if let image = unwrapped as? NSImage {
+            if let tiff = image.tiffRepresentation {
+                if let rep = NSBitmapImageRep(data: tiff) {
+                    if let jpeg = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.85]),
+                       !jpeg.isEmpty {
+                        return jpeg
+                    }
+                    if let png = rep.representation(using: .png, properties: [:]), !png.isEmpty {
+                        return png
+                    }
+                }
+                if !tiff.isEmpty {
+                    return tiff
+                }
+            }
+        }
+        return nil
     }
 
     private func cacheArtwork(_ data: Data, for id: String) {

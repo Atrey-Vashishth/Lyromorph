@@ -1,8 +1,100 @@
 import AppKit
+import CoreImage
+import ImageIO
 @preconcurrency import MetalKit
 import QuartzCore
 import SwiftUI
 import LyromorphCore
+
+@MainActor
+public enum ArtworkImageCache {
+    struct Key: Hashable {
+        let trackID: String?
+        let byteCount: Int
+        let head: Data
+        let tail: Data
+    }
+
+    private struct Entry {
+        let key: Key
+        let image: NSImage
+    }
+
+    private static var decodedEntries: [Entry] = []
+    private static var blurredEntries: [Entry] = []
+    private static let maxEntries = 6
+    private static let ciContext = CIContext(options: [.useSoftwareRenderer: false])
+
+    public static func image(for track: TrackMetadata?) -> NSImage? {
+        guard let key = makeKey(for: track), let data = track?.artworkData else { return nil }
+        if let cached = lookup(key, in: &decodedEntries) {
+            return cached
+        }
+        guard let decoded = NSImage(data: data) else { return nil }
+        insert(decoded, for: key, into: &decodedEntries)
+        return decoded
+    }
+
+    public static func blurredBackdrop(for track: TrackMetadata?) -> NSImage? {
+        guard let key = makeKey(for: track), let data = track?.artworkData else { return nil }
+        if let cached = lookup(key, in: &blurredEntries) {
+            return cached
+        }
+        let blurred = makeBlurredThumbnail(from: data) ?? image(for: track)
+        if let blurred {
+            insert(blurred, for: key, into: &blurredEntries)
+        }
+        return blurred
+    }
+
+    private static func makeKey(for track: TrackMetadata?) -> Key? {
+        guard let data = track?.artworkData, !data.isEmpty else { return nil }
+        return Key(
+            trackID: track?.persistentID,
+            byteCount: data.count,
+            head: data.prefix(16),
+            tail: data.suffix(16)
+        )
+    }
+
+    private static func lookup(_ key: Key, in entries: inout [Entry]) -> NSImage? {
+        guard let index = entries.firstIndex(where: { $0.key == key }) else { return nil }
+        let entry = entries.remove(at: index)
+        entries.append(entry)
+        return entry.image
+    }
+
+    private static func insert(_ image: NSImage, for key: Key, into entries: inout [Entry]) {
+        entries.append(Entry(key: key, image: image))
+        if entries.count > maxEntries {
+            entries.removeFirst()
+        }
+    }
+
+    private static func makeBlurredThumbnail(from data: Data) -> NSImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: 96,
+            kCGImageSourceCreateThumbnailWithTransform: true
+        ]
+        guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            return nil
+        }
+        let side = 96
+        let extent = CGRect(x: 0, y: 0, width: side, height: side)
+        let ciImage = CIImage(cgImage: thumbnail)
+        let clamped = ciImage.clampedToExtent()
+        let blurred = clamped
+            .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: 14.0])
+            .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1.18])
+            .cropped(to: ciImage.extent)
+        guard let rendered = ciContext.createCGImage(blurred, from: ciImage.extent) else {
+            return nil
+        }
+        return NSImage(cgImage: rendered, size: extent.size)
+    }
+}
 
 public struct UniversalBackgroundView: View {
     public var state: VisualizerFrameState
@@ -16,16 +108,19 @@ public struct UniversalBackgroundView: View {
     }
 
     public var body: some View {
+        let artPalette = state.resolvedArtworkPalette
+        let artworkImage = state.backgroundMode == .ambientMesh ? nil : ArtworkImageCache.image(for: state.playback.track)
+        let blurredBackdrop = state.backgroundMode == .ambientMesh ? ArtworkImageCache.blurredBackdrop(for: state.playback.track) : nil
         ZStack {
             switch state.backgroundMode {
             case .pureBlack:
                 Color.black.ignoresSafeArea()
             case .ambientMesh:
                 ZStack {
-                    state.palette.deepBackground.swiftUIColor.ignoresSafeArea()
+                    artPalette.deepBackground.swiftUIColor.ignoresSafeArea()
                     if SharedMetalContext.shared != nil {
                         AmbientCanvasView(
-                            palette: state.palette,
+                            palette: artPalette,
                             audio: state.audio,
                             isActive: isActive,
                             allowsMotion: state.allowsAmbientMotion,
@@ -33,20 +128,40 @@ public struct UniversalBackgroundView: View {
                         )
                         .ignoresSafeArea()
                     }
+                    if let blurredBackdrop {
+                        Image(nsImage: blurredBackdrop)
+                            .resizable()
+                            .interpolation(.high)
+                            .aspectRatio(contentMode: .fill)
+                            .frame(width: max(1, state.viewport.width), height: max(1, state.viewport.height))
+                            .opacity(0.26)
+                            .scaleEffect(1.18)
+                            .clipped()
+                            .ignoresSafeArea()
+                            .allowsHitTesting(false)
+                    }
+                    RadialGradient(
+                        colors: [.black.opacity(0.22), .black.opacity(0.60)],
+                        center: .center,
+                        startRadius: min(state.viewport.width, state.viewport.height) * 0.14,
+                        endRadius: max(state.viewport.width, state.viewport.height) * 0.72
+                    )
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
                 }
             case .fullBleedArtwork:
-                fullBleedArtwork
+                fullBleedArtwork(artPalette: artPalette, artworkImage: artworkImage)
             case .fluidArtworkMask:
-                fluidArtworkMask
+                fluidArtworkMask(artPalette: artPalette, artworkImage: artworkImage)
             }
         }
         .onAppear { breathing = true }
     }
 
-    private var fullBleedArtwork: some View {
+    private func fullBleedArtwork(artPalette: ColorPalette, artworkImage: NSImage?) -> some View {
         ZStack {
-            if let data = state.playback.track?.artworkData, let image = NSImage(data: data) {
-                Image(nsImage: image)
+            if let artworkImage {
+                Image(nsImage: artworkImage)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
                     .frame(width: max(1, state.viewport.width), height: max(1, state.viewport.height))
@@ -60,15 +175,15 @@ public struct UniversalBackgroundView: View {
             } else {
                 LinearGradient(
                     colors: [
-                        state.palette.primary.swiftUIColor.opacity(0.42),
-                        state.palette.deepBackground.swiftUIColor
+                        artPalette.primary.swiftUIColor.opacity(0.42),
+                        artPalette.deepBackground.swiftUIColor
                     ],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 )
                 .ignoresSafeArea()
             }
-            state.palette.deepBackground.swiftUIColor
+            artPalette.deepBackground.swiftUIColor
                 .opacity(0.54)
                 .ignoresSafeArea()
             RadialGradient(
@@ -81,7 +196,7 @@ public struct UniversalBackgroundView: View {
         }
     }
 
-    private var fluidArtworkMask: some View {
+    private func fluidArtworkMask(artPalette: ColorPalette, artworkImage: NSImage?) -> some View {
         let side = max(120, min(state.viewport.width, state.viewport.height) * 0.56)
         return ZStack {
             Color.black.ignoresSafeArea()
@@ -102,8 +217,8 @@ public struct UniversalBackgroundView: View {
                 )
                 .ignoresSafeArea()
             }
-            if let data = state.playback.track?.artworkData, let image = NSImage(data: data) {
-                Image(nsImage: image)
+            if let artworkImage {
+                Image(nsImage: artworkImage)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
                     .frame(width: side, height: side)
@@ -114,7 +229,7 @@ public struct UniversalBackgroundView: View {
                 Circle()
                     .fill(
                         RadialGradient(
-                            colors: [.white.opacity(0.22), state.palette.secondary.swiftUIColor.opacity(0.24), .clear],
+                            colors: [.white.opacity(0.22), artPalette.secondary.swiftUIColor.opacity(0.24), .clear],
                             center: .center,
                             startRadius: 8,
                             endRadius: side * 0.5
